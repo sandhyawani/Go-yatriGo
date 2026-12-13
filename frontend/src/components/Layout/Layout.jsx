@@ -23,6 +23,18 @@ const Layout = () => {
   const isChatPage = location.pathname.startsWith("/social/chat");
   const isHomePage = location.pathname === "/";
   const isBuddyDetailPage = location.pathname.startsWith("/social/buddy/") && location.pathname !== "/social/buddy/new";
+  // These pages already include their own responsive content gutters.
+  const isTripEditor = location.pathname === "/social/buddy/new";
+  const isExplore = location.pathname === "/social/buddy" || location.pathname === "/social/explore";
+  const socialSpacing = isChatPage
+    ? "gy-chat-frame h-full min-h-0 overflow-hidden"
+    : isHomePage
+    ? "flex flex-col pt-2 lg:py-3 lg:h-full lg:min-h-0 lg:overflow-hidden"
+    : isTripEditor
+    ? "lg:pt-3"
+    : isExplore
+    ? "px-4 sm:px-3 lg:px-2 pt-3 lg:pt-4"
+    : "px-4 sm:px-5 lg:px-6 py-3 lg:py-4";
   const secondaryAdminRoutes = ["/users", "/userpage", "/update", "/adduser"];
   const isAdminWorkspace =
   Boolean(user?.isAdmin) && (
@@ -52,15 +64,7 @@ const Layout = () => {
   if (hasNavigation) {
     return (
       <SocialSidebar>
-        <div
-          className={
-            isChatPage
-              ? "w-full h-full p-0"
-              : isHomePage
-              ? "w-full h-full min-h-0 flex flex-col px-3 sm:px-4 lg:pl-4 lg:pr-4 xl:pl-5 xl:pr-5 pt-2 lg:pt-3 pb-24 lg:pb-3 lg:overflow-hidden"
-              : "px-4 lg:pl-8 lg:pr-8 pt-2 pb-24 lg:pb-6"
-          }
-        >
+        <div className={`w-full min-w-0 shrink-0 ${socialSpacing}`}>
           <RouteTour />
         </div>
         {!isBuddyDetailPage && !isChatPage && !isHomePage && <Footer />}
@@ -77,7 +81,7 @@ const Layout = () => {
         } ${
           isChatPage
             ? "p-0 lg:h-screen lg:overflow-hidden"
-            : "px-4 lg:pl-8 lg:pr-8 pt-2 pb-24 lg:pb-6 lg:h-screen lg:overflow-y-auto"
+            : "px-4 sm:px-5 lg:px-6 py-4 lg:h-screen lg:overflow-y-auto"
         }`}
       >
         <div className="w-full">
