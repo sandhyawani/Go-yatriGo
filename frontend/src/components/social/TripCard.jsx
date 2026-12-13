@@ -15,8 +15,33 @@ import {
 import { getAvatarUrl } from "../../utils/avatar";
 import { normalizeJourneyStatus } from "../../utils/journeyLifecycle";
 
-const DEFAULT_COVER =
-  "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=800&q=80";
+const DEFAULT_COVER = (process.env.PUBLIC_URL || "") + "/travel_hero_bg.jpg";
+
+// Treat stored trip dates as calendar days, independent of the viewer's timezone.
+function calendarDay(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(value)) return null;
+  const day = value.slice(0, 10);
+  const parsed = new Date(day + "T00:00:00Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day ? parsed : null;
+}
+
+function tripDates(start, end, now = new Date()) {
+  const a = calendarDay(start);
+  const b = calendarDay(end);
+  if (!a || !b || b < a) return { durationText: "Dates pending", travelDates: "Dates unavailable", soon: false };
+  const day = 86400000;
+  const count = (b - a) / day + 1;
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const format = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "UTC", day: "numeric", month: "short",
+    ...(a.getUTCFullYear() !== b.getUTCFullYear() ? { year: "numeric" } : {})
+  });
+  return {
+    durationText: count === 1 ? "1 Day" : count + " Days",
+    travelDates: count === 1 ? format.format(a) : format.format(a) + " – " + format.format(b),
+    soon: a >= today && a - today <= 7 * day
+  };
+}
 
 const CATEGORY_STYLE_MAP = {
   "Trekking": { bg: "bg-emerald-50", text: "text-emerald-800", border: "border-emerald-200/60" },
@@ -52,21 +77,8 @@ const TripCard = ({ trip, user, handleFelt }) => {
   const isCancelled = normalizedStatus === "cancelled";
   const isCompleted = normalizedStatus === "completed";
 
-  const startDate = new Date(trip.startDate);
-  const endDate = new Date(trip.endDate);
-  const isStartingSoon = (startDate - new Date()) / (1000 * 60 * 60 * 24) <= 7 && (startDate - new Date()) >= 0 && isUpcoming;
-
-  const durationDays = Math.max(
-    1,
-    Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24))
-  );
-  const durationText = durationDays === 1 ? "1 Day" : `${durationDays} Days`;
-
-  const travelDates = startDate.toLocaleDateString(undefined, {
-    month: "short", day: "numeric"
-  }) + " - " + endDate.toLocaleDateString(undefined, {
-    month: "short", day: "numeric"
-  });
+  const { durationText, travelDates, soon } = tripDates(trip.startDate, trip.endDate);
+  const isStartingSoon = isUpcoming && soon;
 
   const currentUserId = (user?._id || user?.id)?.toString();
   const hasRequested =
@@ -146,8 +158,7 @@ const TripCard = ({ trip, user, handleFelt }) => {
           alt={trip.title || "Trip"}
           loading="lazy"
           onError={(e) => {
-            e.currentTarget.onerror = null;
-            e.currentTarget.src = DEFAULT_COVER;
+            if (e.currentTarget.getAttribute("src") !== DEFAULT_COVER) e.currentTarget.src = DEFAULT_COVER;
           }}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
         />
@@ -159,6 +170,8 @@ const TripCard = ({ trip, user, handleFelt }) => {
           
           <button
             onClick={(e) => handleFelt(trip._id, e)}
+            aria-pressed={Boolean(isLiked)}
+            aria-label="Feel this vibe"
             title="Feel this vibe"
             className={`group/btn px-2.5 py-1 flex items-center gap-1.5 rounded-full backdrop-blur-md transition-all duration-200 active:scale-90 ${
               isLiked
@@ -258,7 +271,13 @@ const TripCard = ({ trip, user, handleFelt }) => {
             className="font-heading font-bold text-[15px] text-slate-900 tracking-tight leading-snug truncate flex-1 group-hover:text-sky-600 transition-colors" 
             title={trip.title}
           >
-            {trip.title}
+            <a href={`/social/buddy/${trip._id}`} onClick={e => {
+              e.stopPropagation();
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                navigate(`/social/buddy/${trip._id}`);
+              }
+            }}>{trip.title}</a>
           </h3>
           <div className="flex items-center gap-1 shrink-0 text-xs font-semibold text-slate-800">
             <Star className={`w-3.5 h-3.5 ${Number(hostUser?.rating) > 0 ? "fill-amber-400 text-amber-400" : "text-slate-400"}`} />
@@ -268,7 +287,7 @@ const TripCard = ({ trip, user, handleFelt }) => {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-xs text-slate-500 min-w-0">
+        <div className="flex flex-col gap-1.5 text-xs text-slate-500 min-w-0">
           <div className="flex items-center gap-1 min-w-0 truncate">
             <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
             <span className="truncate">
@@ -284,7 +303,6 @@ const TripCard = ({ trip, user, handleFelt }) => {
             </span>
           </div>
 
-          <span className="text-slate-300 shrink-0">·</span>
 
           <div className="flex items-center gap-1 shrink-0 text-slate-500">
             <Calendar className="w-3.5 h-3.5 text-slate-400" />
