@@ -27,8 +27,18 @@ const DesktopSidebar = () => {
     }`;
 
   return (
-    <aside className="hidden lg:flex flex-col w-[240px] xl:w-[252px] shrink-0 h-screen py-3 pl-3 pr-1.5 sticky top-0 z-50 select-none">
-      <nav className="flex flex-col h-full bg-white/80 backdrop-blur-2xl border border-white/80 shadow-[0_10px_35px_-5px_rgba(15,23,42,0.06),0_1px_3px_rgba(15,23,42,0.03)] rounded-[26px] p-3 justify-between transition-all relative">
+    <aside className="hidden lg:flex flex-col w-[240px] xl:w-[252px] shrink-0 h-full min-h-0 py-3 pl-3 pr-0 sticky top-0 z-50 select-none">
+      <style>{`
+        @media (max-height: 660px) {
+          .gy-side-menu { overflow-y: auto; overflow-x: hidden; }
+          .gy-side-menu [role="menu"] {
+            position: relative; inset: auto; width: 100%; min-width: 0;
+            margin-block: 6px; max-height: none;
+          }
+          .gy-side-menu > div { flex-shrink: 0; }
+        }
+      `}</style>
+      <nav aria-label="Main navigation" className="gy-side-menu flex flex-col h-full bg-white/80 backdrop-blur-2xl border border-white/80 shadow-[0_10px_35px_-5px_rgba(15,23,42,0.06),0_1px_3px_rgba(15,23,42,0.03)] rounded-[26px] p-3 justify-between transition-all relative">
         
         <div className="flex flex-col">
           <DesktopNav />
@@ -74,4 +84,4 @@ const DesktopSidebar = () => {
 };
 
 export default React.memo(DesktopSidebar);
-
+
