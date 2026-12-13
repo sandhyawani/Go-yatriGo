@@ -19,7 +19,7 @@ router.post("/google", googleAuthUser);
 router.post("/logout", logoutUser);
 router.get("/me", optionalVerifyToken, getCurrentUser);
 router.post("/forgot-password", resetpasswordrequest);
-router.post("/reset-password/:token", resetpassword);
+router.post("/reset-password", resetpassword);
 router.get("/check-email", checkEmailExists);
 router.put("/change-password", verifyToken, changePassword);
 
