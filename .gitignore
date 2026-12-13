@@ -8,6 +8,7 @@ build/
 dist/
 frontend/build/
 frontend/dist/
+.pnp
 .pnp.js
 
 # Environment files and credentials
