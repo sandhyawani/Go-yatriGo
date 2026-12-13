@@ -196,6 +196,7 @@ const UserSchema = new mongoose.Schema(
     type: Boolean,
     default: false
   },
+  resetAttempts: { type: Number, select: false },
   resetPasswordToken: {
     type: String,
     select: false
@@ -245,6 +246,7 @@ UserSchema.index(
 
 const stripSensitiveFields = (_doc, ret) => {
   delete ret.password;
+  delete ret.resetAttempts;
   delete ret.resetPasswordToken;
   delete ret.resetPasswordExpire;
   delete ret.providerId;
