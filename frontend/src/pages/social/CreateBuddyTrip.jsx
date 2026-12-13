@@ -29,14 +29,22 @@ function tripRequestKey(storageKey, signature, ref) {
 
 const CreateBuddyTrip = () => {
   const { user } = useContext(AuthContext);
+  return <TripForm key={user?._id || user?.id || "guest"} user={user} />;
+};
+
+const TripForm = ({ user }) => {
   const navigate = useNavigate();
   const submitting = useRef(false);
   const pendingRequest = useRef(null);
   const draftSaved = useRef(false);
   const fileInputRef = useRef(null);
-  const todayStr = new Date().toISOString().split("T")[0];
+  const draftKey = "createTripDraft:" + (user?._id || user?.id);
+  const uploadCache = useRef(null);
+  const [activeSection, setActiveSection] = useState("basics");
+  const todayStr = moment().format("YYYY-MM-DD");
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState(() => {
+    const blank = {
     title: "",
     from: "",
     destination: "",
@@ -49,6 +57,18 @@ const CreateBuddyTrip = () => {
     tags: [],
     budget: "",
     coverImage: ""
+    };
+    try {
+      const draft = JSON.parse(localStorage.getItem(draftKey));
+      if (!draft || typeof draft !== "object") return blank;
+      for (const key of ["title","from","destination","startDate","endDate","description","category","budget"]) {
+        if (typeof draft[key] === "string") blank[key] = draft[key];
+      }
+      if (Array.isArray(draft.tags)) blank.tags = draft.tags.filter(t => typeof t === "string").slice(0,8);
+      if (Number.isInteger(draft.maxMembers) && draft.maxMembers >= 2 && draft.maxMembers <= 500) blank.maxMembers = draft.maxMembers;
+      blank.isPrivate = draft.isPrivate === true;
+    } catch { /* Continue without a saved draft. */ }
+    return blank;
   });
 
   const [imagePreview, setImagePreview] = useState("");
@@ -57,40 +77,20 @@ const CreateBuddyTrip = () => {
   const [selectedAutoCoverIndex, setSelectedAutoCoverIndex] = useState(0);
   const [isFetchingAutoCover, setIsFetchingAutoCover] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [activeSection, setActiveSection] = useState("basics");
+  const [saveStatus, setSaveStatus] = useState("");
   const [showVerificationModal, setShowVerificationModal] = useState(false);
 
   useEffect(() => {
-    const saved = localStorage.getItem("createTripDraft");
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        setFormData((prev) => ({
-          ...prev,
-          ...parsed,
-          description: parsed.description !== undefined && parsed.description !== null ? parsed.description : ""
-        }));
-        if (parsed.coverImage && !parsed.coverImage.startsWith("blob:")) {
-            setImagePreview(parsed.coverImage);
-        }
-      } catch (e) {}
-    }
-  }, []);
-
-  useEffect(() => {
-    const timeout = setTimeout(() => {
+    const changed = formData.title || formData.from || formData.destination || formData.startDate ||
+      formData.endDate || formData.description || formData.tags.length || formData.budget ||
+      formData.maxMembers !== 4 || formData.category !== "Adventure" || formData.isPrivate || formData.coverImage;
+    setSaveStatus(changed ? "Saving…" : "");
+    const timer = setTimeout(() => {
       if (draftSaved.current) return;
-      const toSave = { ...formData, coverImage: file ? "" : formData.coverImage };
-      localStorage.setItem("createTripDraft", JSON.stringify(toSave));
-    }, 1000);
-    return () => clearTimeout(timeout);
-  }, [formData, file]);
-
-  useEffect(() => {
-    if (!formData.destination || file) {
-      setAutoCoverOptions([]);
-      return;
-    }
-    const timeoutId = setTimeout(async () => {
-      setIsFetchingAutoCover(true);
       try {
+        if (!changed) { localStorage.removeItem(draftKey); return; }
+        localStorage.setItem(draftKey, JSON.stringify({ ...formData, coverImage: file ? "" : formData.coverImage }));
+        setSaveStatus(file ? "Draft saved without photo" : "Draft saved");
+      } catch { setSaveStatus("Draft could not be saved"); }
+    }, 650);
+    return () => clearTimeout(timer);
