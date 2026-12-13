@@ -2,13 +2,17 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import axios from '../../api/axios';
 import moment from 'moment';
 
-export const useRecentMemoriesQuery = (limit = 5) => {
+export const useRecentMemoriesQuery = (limit = 5, viewerId) => {
   return useQuery({
-    queryKey: ['recentMemories', limit],
+    queryKey: ['recentMemories', viewerId, limit],
+    enabled: Boolean(viewerId),
     queryFn: async () => {
       const res = await axios.get(`/social/memory?page=1&limit=${limit}`, {
         withCredentials: true,
       });
+      if (res.data?.success === false || !Array.isArray(res.data?.memories)) {
+        throw new Error("Unable to load memories");
+      }
       return res.data;
     },
     staleTime: 5 * 60 * 1000, // 5 minutes
@@ -48,6 +52,8 @@ export const useHomeSideDataQuery = (myUserId) => {
         axios.get("/journeys/my", { withCredentials: true })
       ]);
 
+      const failedSections = ["stories", "suggestions", "nearby trips", "saved posts", "journeys"]
+        .filter((_, index) => results[index].status !== "fulfilled" || !results[index].value?.data?.success);
       let stories = [];
       let suggestions = [];
       let nearbyTrips = [];
@@ -148,10 +154,11 @@ export const useHomeSideDataQuery = (myUserId) => {
       activeJourneys = combinedActives;
 
       return {
+        failedSections,
         stories,
         suggestions,
         nearbyTrips,
-        savedPostIds, 
+        savedPostIds: failedSections.includes("saved posts") ? undefined : savedPostIds,
         activeJourneys
       };
     },
