@@ -54,11 +54,31 @@ import TripOverlapConflictBanner from "../../components/journey/TripOverlapConfl
 import VerificationRequiredModal from "../../components/modals/VerificationRequiredModal";
 import { isActuallyVerified } from "../../utils/verification";
 
-const DEFAULT_MANALI_HERO =
-  "https://images.unsplash.com/photo-1626621341517-bbf3d9990a23?auto=format&fit=crop&w=1800&q=85";
+const DEFAULT_COVER = (process.env.PUBLIC_URL || "") + "/travel_hero_bg.jpg";
+
+function capacityFor(trip, count) {
+  const limit = Number(trip.maxMembers ?? trip.maxCompanions);
+  const maxMembers = Number.isInteger(limit) && limit > 0 ? limit : Math.max(count, 1);
+  return { maxMembers, slotsOpen: Math.max(0, maxMembers - count) };
+}
 
 const TravelBuddyDetails = () => {
   const { id } = useParams();
+  return <TripDetails key={id} id={id} />;
+};
+
+const TripDetails = ({ id }) => {
+  const [loadError, setLoadError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const actionLock = useRef(false);
+  const fetchSequence = useRef(0);
+  const runAction = async callback => {
+    if (actionLock.current) return;
+    actionLock.current = true;
+    setBusy(true);
+    try { await callback(); }
+    finally { actionLock.current = false; setBusy(false); }
+  };
   const navigate = useNavigate();
   const { user } = useContext(AuthContext);
 
@@ -109,24 +129,29 @@ const TravelBuddyDetails = () => {
     setCancellingRequest(false);
     setLoading(true);
     fetchTripDetails(id);
+    return () => { fetchSequence.current += 1; latestFetchIdRef.current = null; };
   }, [id, user]);
 
   const fetchTripDetails = async (targetId = id) => {
+    if (latestFetchIdRef.current !== targetId) return;
+    const sequence = ++fetchSequence.current;
+    setLoadError("");
     try {
       const res = await axios.get(`/social/buddy/${targetId}`, {
         withCredentials: true
       });
 
-      if (latestFetchIdRef.current !== targetId) return;
+      if (latestFetchIdRef.current !== targetId || sequence !== fetchSequence.current) return;
 
       const fetchedTrip = res.data.trip;
+      if (!fetchedTrip) throw new Error("Missing trip");
       setTrip(fetchedTrip);
       setLocalJoinRequestStatus(null);
 
       if (user) {
         try {
           const myJourneysRes = await axios.get("/journeys/my", { withCredentials: true });
-          if (latestFetchIdRef.current !== targetId) return;
+          if (latestFetchIdRef.current !== targetId || sequence !== fetchSequence.current) return;
 
           const myJourneys = myJourneysRes.data?.journeys || [];
           const conflictResult = checkTripOverlapConflict(myJourneys, fetchedTrip, user);
@@ -137,24 +162,23 @@ const TravelBuddyDetails = () => {
         }
       }
     } catch (err) {
-      if (latestFetchIdRef.current === targetId) {
-        showToast.error("Failed to load group details");
-        navigate("/social/buddy");
+      if (latestFetchIdRef.current === targetId && sequence === fetchSequence.current) {
+        setLoadError(err.response?.status === 404 ? "This trip is unavailable." : "Could not load the latest trip details.");
       }
     } finally {
-      if (latestFetchIdRef.current === targetId) {
+      if (latestFetchIdRef.current === targetId && sequence === fetchSequence.current) {
         setLoading(false);
       }
     }
   };
 
-  const handleShare = () => {
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(window.location.href);
+  const handleShare = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
       setCopiedLink(true);
-      showToast.success("Journey link copied to clipboard!");
+      showToast.success("Journey link copied");
       setTimeout(() => setCopiedLink(false), 2200);
-    }
+    } catch { showToast.error("Copy the trip link from your address bar."); }
   };
 
   const handleSendRequest = async (e) => {
@@ -170,7 +194,7 @@ const TravelBuddyDetails = () => {
       return;
     }
 
-    if (submittingRequest || isPending || isMember) {
+    if (submittingRequest || isPending || isMember || isGroupFull || !isUpcoming || isCancelled || isCompleted) {
       return;
     }
 
@@ -262,16 +286,17 @@ const TravelBuddyDetails = () => {
     }
   };
 
-  const handleManageRequest = async (requestId, status) => {
+  const handleManageRequest = async (requestId, action) => {
     try {
       await axios.post(
         `/social/buddy/manage-request/${id}`,
-        { requestId, status },
+        { requestId, action },
         { withCredentials: true }
       );
-      showToast.success(`Request successfully ${status.toLowerCase()}`);
+      showToast.success(action === "accept" ? "Request approved" : "Request declined");
       await fetchTripDetails();
     } catch (err) {
+      if (err.response?.status === 409) await fetchTripDetails();
       showToast.error(err.response?.data?.message || "Action failed");
     }
   };
@@ -344,7 +369,9 @@ const TravelBuddyDetails = () => {
         lifecycleStatus: "cancelled"
       }));
       setShowCancelModal(false);
+      setCancellationReason("");
     } catch (err) {
+      if (err.response?.status === 409) { setShowCancelModal(false); await fetchTripDetails(); }
       showToast.error(err.response?.data?.message || "Failed to cancel group");
     }
   };
@@ -478,25 +505,29 @@ const TravelBuddyDetails = () => {
     );
   }
 
-  if (!trip) return null;
+  if (!trip || loadError) return (
+    <div role="alert" className="p-6 rounded-2xl bg-white text-center space-y-4">
+      <p>{loadError || "Trip unavailable"}</p>
+      <button className="btn-primary" onClick={() => { setLoading(true); fetchTripDetails(id); }}>Try again</button>
+      <button className="ml-4 text-brand" onClick={() => navigate("/social/buddy")}>Back to Explore</button>
+    </div>
+  );
 
   const lifecycle = getJourneyLifecycle(trip);
-  const isOngoing = lifecycle.isOngoing;
-  const isUpcoming = lifecycle.isUpcoming || lifecycle.isPlanning;
-  const isCompleted = lifecycle.isCompleted;
-  const isCancelled = lifecycle.isCancelled || trip.status === "cancelled";
-
+  const isCancelled = lifecycle.isCancelled || trip.lifecycleStatus === "cancelled";
+  const isCompleted = !isCancelled && (lifecycle.isCompleted || trip.lifecycleStatus === "completed" || String(trip.status).toLowerCase() === "completed");
+  const isOngoing = !isCancelled && !isCompleted && lifecycle.isOngoing;
+  const isUpcoming = !isCancelled && !isCompleted && !isOngoing && (lifecycle.isUpcoming || lifecycle.isPlanning);
+  const immediateJoin = trip.isBuddyTrip === true && trip.isExplorePrivate === false;
   const normalizedMembers = getNormalizedMembers(trip);
   const memberCount = normalizedMembers.length;
-  const rawMax = trip.maxMembers || trip.maxCompanions || 8;
-  const maxMembers = Math.max(memberCount, rawMax > 20 ? 8 : rawMax);
-  const slotsOpen = Math.max(0, maxMembers - memberCount);
+  const { maxMembers, slotsOpen } = capacityFor(trip, memberCount);
   const isGroupFull = slotsOpen <= 0;
   const fillPercentage = Math.min(100, Math.round((memberCount / maxMembers) * 100));
 
   const currentUserId = (user?._id || user?.id || "").toString();
   const isHost = user && ((trip.host?._id || trip.host || trip.creator?._id || trip.creator)?.toString() === currentUserId);
-  const isMember = user && checkIsJourneyMember(trip, user);
+  const isMember = isHost || (user && checkIsJourneyMember(trip, user));
 
   const myMemberObj = normalizedMembers.find(
     (m) => (m.user?._id || m.user?.id || m.user)?.toString() === currentUserId
@@ -533,16 +564,15 @@ const TravelBuddyDetails = () => {
   };
 
   const requestStatus = getDerivedRequestStatus();
-  const isPending = !isMember && requestStatus === "pending";
-  const isApproved = isMember || requestStatus === "accepted";
+  const isPending = isUpcoming && !isMember && requestStatus === "pending";
   const isRejected = !isMember && requestStatus === "rejected";
 
-  const showChat = isMember;
-  const routeFrom = trip.from || trip.startLocation || "Delhi";
-  const destinationName = trip.destination || "Manali, Himachal Pradesh";
-  const journeyTitle = trip.title || "Weekend Escape to Manali";
+  const showChat = isMember && !isCancelled && !isCompleted;
+  const routeFrom = trip.from || trip.startLocation || "Start not specified";
+  const destinationName = trip.destination || "Destination not specified";
+  const journeyTitle = trip.title || destinationName;
 
-  const pendingRequests = trip.joinRequests?.filter((r) => r.status === "Pending") || [];
+  const pendingRequests = trip.joinRequests?.filter((r) => String(r?.status).toLowerCase() === "pending") || [];
   const hasFelt = trip.likes?.some(
     (likeId) => (likeId?._id || likeId)?.toString() === currentUserId
   );
@@ -550,10 +580,11 @@ const TravelBuddyDetails = () => {
 
   const startD = new Date(trip.startDate);
   const endD = new Date(trip.endDate);
-  const diffDays = Math.round(Math.abs(endD - startD) / (1000 * 60 * 60 * 24));
+  const validDates = Boolean(trip.startDate && trip.endDate && endD >= startD);
+  const diffDays = (Date.parse(endD.toJSON()?.slice(0, 10)) - Date.parse(startD.toJSON()?.slice(0, 10))) / 86400000;
   const tripDuration = Math.max(1, diffDays + 1);
 
-  const formattedDate =
+  const formattedDate = !validDates ? "Dates unavailable" :
     startD.toLocaleDateString("en-US", {
       month: "short",
       day: "numeric",
@@ -573,63 +604,38 @@ const TravelBuddyDetails = () => {
 
   const hostUser = trip.host || trip.creator || {};
   const hostId = hostUser._id || hostUser.id;
-  const hostName = hostUser.name || "Aarav Sharma";
-  const hostBio = hostUser.bio || "Avid mountain hiker & curator of scenic Himalayan routes";
-  const hostRating = hostUser.rating && Number(hostUser.rating) > 0 ? hostUser.rating : "4.9";
-  const hostCompletedTrips = hostUser.completedTrips || 12;
-  const hostResponseRate = hostUser.hostResponseRate || 98;
-
+  const hostName = hostUser.name || hostUser.username || "Trip host";
+  const hostBio = hostUser.bio || [hostUser.city, hostUser.state].filter(Boolean).join(", ");
+  const hostRating = Number(hostUser.rating) > 0 ? hostUser.rating : "Unrated";
   const filteredMembers = normalizedMembers.filter((m) => {
     if (!memberSearchQuery) return true;
     const name = m.user?.name?.toLowerCase() || "";
     return name.includes(memberSearchQuery.toLowerCase());
   });
 
-  const heroImageSrc = trip.coverImage && !imgError ? trip.coverImage : DEFAULT_MANALI_HERO;
+  const heroImageSrc = trip.coverImage && !imgError ? trip.coverImage : DEFAULT_COVER;
 
   const journeyHighlights = [
-    {
-      icon: Mountain,
-      title: "Mountains & Nature",
-      description: "Scenic alpine passes, pine-scented trails, and panoramic Himalayan vistas."
-    },
-    {
-      icon: Sun,
-      title: "Wellness & Relaxation",
-      description: "Crisp mountain air, quiet riverside spots, and cozy Old Manali cafe culture."
-    },
-    {
-      icon: Users,
-      title: "Group Experience",
-      description: "Curated circle of adventurous, like-minded explorers traveling in sync."
-    },
-    {
-      icon: Sparkles,
-      title: "Memorable Moments",
-      description: "Sunset viewpoints, authentic local cuisine, and evening campfire stories."
-    }
+    { icon: Mountain, title: "Route", description: routeFrom + " → " + destinationName },
+    { icon: Users, title: "Group size", description: memberCount + " of " + maxMembers + " travelers" },
+    { icon: Sparkles, title: "Estimated budget", description: Number(trip.budget) > 0 ?
+      "₹" + Number(trip.budget).toLocaleString("en-IN") : "Split costs" },
+    { icon: Sun, title: "Travel dates", description: formattedDate }
   ];
 
   const faqs = [
     {
       q: "How does the join request and approval process work?",
-      a: "When you request to join, your introductory note is sent directly to the trip host. The host reviews traveler profiles to ensure shared travel vibes before confirming. You receive an instant notification once accepted."
+      a: immediateJoin ? "Eligible travelers can join directly while spots remain." : "Send your request and wait for the host to review it."
     },
-    {
-      q: "What coordination tools unlock once confirmed?",
-      a: "Confirmed members unlock the private Journey Coordination Hub with real-time group chat, shared meetup points, collaborative packing checklists, and itinerary schedules."
-    },
-    {
-      q: "Can I withdraw or cancel if my plans change?",
-      a: "Yes. You can withdraw a pending join request at any moment. Confirmed travelers can also leave the journey gracefully before the departure date."
-    }
+    { q: "Can I withdraw a request?", a: "Use Withdraw Request while your request is pending." }
   ];
 
   return (
-    <div className="min-h-screen bg-[#fafbfc] text-slate-900 pt-2 sm:pt-3 pb-20 px-4 sm:px-6 lg:px-8 font-sans antialiased selection:bg-brand-100 selection:text-brand-900">
+    <div className="min-h-screen bg-[#fafbfc] text-slate-900 pt-1 pb-8 min-w-0 break-words font-sans antialiased selection:bg-brand-100 selection:text-brand-900">
       <div className="max-w-6xl mx-auto space-y-4 sm:space-y-5">
         
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
             <button
               onClick={() => navigate("/social/buddy")}
@@ -654,9 +660,9 @@ const TravelBuddyDetails = () => {
             {isHost && (
               <button
                 onClick={() => setShowCancelModal(true)}
-                disabled={trip.status === "cancelled"}
+                disabled={busy || isCancelled || isCompleted}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 border font-semibold text-xs transition-all rounded-full active:scale-95 cursor-pointer ${
-                  trip.status === "cancelled"
+                  busy || isCancelled || isCompleted
                     ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"
                     : "border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
                 }`}
@@ -747,10 +753,10 @@ const TravelBuddyDetails = () => {
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full text-xs font-semibold backdrop-blur-md bg-white/95 text-slate-900 shadow-sm border border-white/40">
                 <Mountain className="w-3.5 h-3.5 text-brand" />
-                <span>{trip.category || "Himalayan Escape"}</span>
+                <span>{trip.category || "Trip"}</span>
               </span>
 
-              {trip.isPrivate && (
+              {!immediateJoin && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full text-xs font-medium backdrop-blur-md bg-slate-900/80 text-sky-200 border border-sky-300/30">
                   <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
                   Approval Required
@@ -804,7 +810,7 @@ const TravelBuddyDetails = () => {
 
               <span className="inline-flex items-center gap-1.5 bg-emerald-500/30 backdrop-blur-md border border-emerald-400/30 px-3 py-1 sm:px-3.5 sm:py-1 rounded-full text-emerald-200 font-semibold">
                 <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span>{tripDuration} {tripDuration === 1 ? "Day" : "Days"}</span>
+                <span>{validDates ? tripDuration + (tripDuration === 1 ? " Day" : " Days") : "Duration unavailable"}</span>
               </span>
             </div>
           </div>
@@ -862,7 +868,7 @@ const TravelBuddyDetails = () => {
                   Journey Style
                 </span>
                 <span className="text-sm font-bold text-slate-900 truncate block">
-                  {trip.category || "Mountain Adventure"} · {trip.isPrivate ? "Curated" : "Open"}
+                  {trip.category || "Trip"} · {immediateJoin ? "Open" : "Host approval"}
                 </span>
               </div>
             </div>
@@ -880,7 +886,7 @@ const TravelBuddyDetails = () => {
                   The Journey Experience
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-500 font-normal">
-                  Curated itinerary, breathtaking mountain vistas, and genuine camaraderie.
+                  Route, dates and group details for this trip.
                 </p>
               </div>
 
@@ -915,7 +921,7 @@ const TravelBuddyDetails = () => {
                     return (
                       <div key={idx} className="flex items-start gap-3.5">
                         <div className="w-9 h-9 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center shrink-0 border border-slate-150">
-                          <Icon className="w-4.5 h-4.5 text-brand" />
+                          <Icon className="w-[18px] h-[18px] text-brand" />
                         </div>
                         <div className="space-y-0.5">
                           <h4 className="text-sm font-semibold text-slate-900">
@@ -1044,10 +1050,10 @@ const TravelBuddyDetails = () => {
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-150/70 space-y-1">
                     <div className="flex items-center gap-2 text-slate-900 font-semibold text-xs">
                       <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      <span>Verified & Protected</span>
+                      <span>Before departure</span>
                     </div>
                     <p className="text-xs text-slate-500 leading-relaxed">
-                      Travel with verified companions and enjoy 24/7 Go YatriGo SOS emergency support.
+                      Confirm your meeting point and travel arrangements with the host.
                     </p>
                   </div>
                 </div>
@@ -1179,7 +1185,7 @@ const TravelBuddyDetails = () => {
 
           </div>
 
-          <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-6 self-start">
+          <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto self-start">
             
             <div className="bg-white rounded-2xl border border-slate-200/70 p-5 sm:p-6 shadow-xs space-y-5">
               
@@ -1258,7 +1264,7 @@ const TravelBuddyDetails = () => {
                   <button
                     type="button"
                     onClick={() => setShowCancelJoinModal(true)}
-                    disabled={cancellingRequest}
+                    disabled={busy || cancellingRequest}
                     className="w-full py-2 bg-white hover:bg-rose-50 text-rose-600 border border-rose-200/80 font-semibold text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {cancellingRequest ? "Cancelling..." : "Withdraw Request"}
@@ -1308,14 +1314,14 @@ const TravelBuddyDetails = () => {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleSendRequest} className="space-y-3.5">
+                <form onSubmit={e => { e.preventDefault(); runAction(() => handleSendRequest()); }} className="space-y-3.5">
                   {isRejected && (
                     <div className="p-3 bg-rose-50 border border-rose-200/70 rounded-xl text-xs text-rose-700 flex items-center gap-2">
                       <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
                       <span>Your prior request was declined. You can introduce yourself again.</span>
                     </div>
                   )}
-                  <div className="space-y-1.5">
+                  {!immediateJoin && <div className="space-y-1.5">
                     <label className="text-xs font-semibold text-slate-800 block">
                       Introduce yourself to {hostName}:
                     </label>
@@ -1326,15 +1332,15 @@ const TravelBuddyDetails = () => {
                       disabled={submittingRequest}
                       className="w-full bg-slate-50 border border-slate-200/70 rounded-xl p-3 text-slate-800 text-xs placeholder:text-slate-400 outline-none focus:bg-white focus:border-brand focus:ring-1 focus:ring-brand/20 transition-all resize-none h-24"
                     />
-                  </div>
+                  </div>}
 
                   <button
                     type="submit"
-                    disabled={submittingRequest || !user}
+                    disabled={busy || submittingRequest || !user}
                     className="w-full py-2.5 bg-brand hover:bg-brand-dark text-white font-semibold text-xs rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-60 shadow-xs active:scale-98 cursor-pointer"
                   >
                     <UserPlus className="w-4 h-4" />
-                    <span>{submittingRequest ? "Submitting..." : "Request to Join Group"}</span>
+                    <span>{submittingRequest ? "Submitting..." : immediateJoin ? "Join trip" : "Request to join"}</span>
                   </button>
 
                   <button
@@ -1354,10 +1360,10 @@ const TravelBuddyDetails = () => {
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-900 font-heading">
                   About the Host
                 </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60">
+                {isActuallyVerified(hostUser) && (<span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60">
                   <Check className="w-3 h-3 text-emerald-600" />
                   Verified
-                </span>
+                </span>)}
               </div>
 
               <div className="flex items-center gap-3.5">
@@ -1385,30 +1391,7 @@ const TravelBuddyDetails = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 py-1">
-                <div className="bg-slate-50 p-2 rounded-xl text-center border border-slate-150/70">
-                  <span className="text-[10px] text-slate-400 font-medium block">Rating</span>
-                  <div className="text-xs font-bold text-slate-900 flex items-center justify-center gap-1 mt-0.5">
-                    <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
-                    <span>{hostRating}</span>
-                  </div>
-                </div>
-
-                <div className="bg-slate-50 p-2 rounded-xl text-center border border-slate-150/70">
-                  <span className="text-[10px] text-slate-400 font-medium block">Hosted</span>
-                  <span className="text-xs font-bold text-slate-900 block mt-0.5">
-                    {hostCompletedTrips} trips
-                  </span>
-                </div>
-
-                <div className="bg-slate-50 p-2 rounded-xl text-center border border-slate-150/70">
-                  <span className="text-[10px] text-slate-400 font-medium block">Response</span>
-                  <span className="text-xs font-bold text-emerald-600 block mt-0.5">
-                    {hostResponseRate}%
-                  </span>
-                </div>
-              </div>
-
+              <p className="flex items-center gap-2 text-sm"><Star className="w-4 h-4 text-amber-500"/> {hostRating}</p>
               <button
                 onClick={() => hostId && navigate(`/profile/${hostId}`)}
                 className="w-full py-2 bg-slate-50 hover:bg-slate-100 text-slate-800 font-semibold text-xs rounded-xl transition-all border border-slate-200/70 flex items-center justify-center gap-1 cursor-pointer active:scale-98"
@@ -1418,7 +1401,7 @@ const TravelBuddyDetails = () => {
               </button>
             </div>
 
-            {(isHost || myStandardRole === "Co-Leader") && isUpcoming && pendingRequests.length > 0 && (
+            {isHost && isUpcoming && pendingRequests.length > 0 && (
               <div className="bg-white rounded-2xl border border-slate-200/70 p-5 shadow-xs space-y-3">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-900 font-heading">
@@ -1429,11 +1412,6 @@ const TravelBuddyDetails = () => {
 
                 <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1">
                   {pendingRequests.map((req) => {
-                    const reqUserId =
-                      req.userId?._id ||
-                      req.userId?.id ||
-                      (typeof req.userId === "string" ? req.userId : null);
-
                     return (
                       <div
                         key={req._id}
@@ -1450,7 +1428,7 @@ const TravelBuddyDetails = () => {
                               {req.userId?.name || "Traveler"}
                             </span>
                             <span className="text-[10px] text-slate-400">
-                              Rating {req.userId?.rating || "4.8"}
+                              {Number(req.userId?.rating) > 0 ? "Rating " + req.userId.rating : "Unrated"}
                             </span>
                           </div>
                         </div>
@@ -1463,13 +1441,13 @@ const TravelBuddyDetails = () => {
 
                         <div className="flex gap-2 pt-1">
                           <button
-                            onClick={() => handleManageRequest(req._id, "Approved")}
-                            className="flex-1 py-1.5 font-semibold text-xs rounded-lg transition-all bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                            disabled={busy || isGroupFull} title={isGroupFull ? "Group is full" : "Approve request"} onClick={() => runAction(() => handleManageRequest(req._id, "accept"))}
+                            className="flex-1 py-1.5 font-semibold text-xs rounded-lg transition-all disabled:opacity-50 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
                           >
                             Approve
                           </button>
                           <button
-                            onClick={() => handleManageRequest(req._id, "Rejected")}
+                            disabled={busy} onClick={() => runAction(() => handleManageRequest(req._id, "reject"))}
                             className="flex-1 py-1.5 font-semibold text-xs rounded-lg transition-all bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 cursor-pointer"
                           >
                             Decline
@@ -1491,7 +1469,7 @@ const TravelBuddyDetails = () => {
               <div className="flex items-center gap-2 text-sky-400">
                 <ShieldCheck className="w-5 h-5" />
                 <span className="text-xs font-bold uppercase tracking-wider font-heading">
-                  Go YatriGo Travel Assurance
+                  Travel reminders
                 </span>
               </div>
               <h3 className="text-lg sm:text-xl font-bold text-white font-heading">
@@ -1500,7 +1478,7 @@ const TravelBuddyDetails = () => {
             </div>
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 text-slate-300 text-xs font-medium self-start sm:self-auto border border-white/15">
               <Check className="w-3.5 h-3.5 text-emerald-400" />
-              Community Protected
+              Community guidelines
             </span>
           </div>
 
@@ -1508,10 +1486,10 @@ const TravelBuddyDetails = () => {
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-emerald-400">
                 <Shield className="w-4 h-4" />
-                <h5 className="text-xs font-bold text-white">Verified Travelers</h5>
+                <h5 className="text-xs font-bold text-white">Traveler profiles</h5>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Hosts and companions complete community profile and credibility checks.
+                Review the host profile before joining.
               </p>
             </div>
 
@@ -1528,10 +1506,10 @@ const TravelBuddyDetails = () => {
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-amber-400">
                 <AlertTriangle className="w-4 h-4" />
-                <h5 className="text-xs font-bold text-white">Emergency Support</h5>
+                <h5 className="text-xs font-bold text-white">Emergency contacts</h5>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Instant SOS emergency contact sharing and responsive travel support.
+                Keep your emergency contacts up to date.
               </p>
             </div>
 
@@ -1688,7 +1666,7 @@ const TravelBuddyDetails = () => {
                 Cancel
               </button>
               <button
-                onClick={handleManageMember}
+                disabled={busy} onClick={() => runAction(handleManageMember)}
                 className={`px-4 py-2 text-white font-semibold rounded-xl text-xs shadow-xs transition-all active:scale-95 cursor-pointer ${
                   manageAction.type === "remove" || manageAction.type === "ban"
                     ? "bg-rose-600 hover:bg-rose-700"
@@ -1724,7 +1702,7 @@ const TravelBuddyDetails = () => {
                 Cancel
               </button>
               <button
-                onClick={handleLeaveTrip}
+                disabled={busy} onClick={() => runAction(handleLeaveTrip)}
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
               >
                 Leave Trip
@@ -1745,12 +1723,12 @@ const TravelBuddyDetails = () => {
               Cancel this travel group?
             </h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              This action cannot be undone. All joined members will receive an update and the group will be archived.
+              This cancels the trip for everyone and closes the group chat. This action cannot be undone.
             </p>
             <textarea
               className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-medium text-slate-800 outline-none focus:bg-white focus:border-rose-400 focus:ring-1 focus:ring-rose-400/20 placeholder:text-slate-400 resize-none h-24"
               placeholder="Reason for cancellation (optional)"
-              value={cancellationReason}
+              maxLength={500} value={cancellationReason}
               onChange={(e) => setCancellationReason(e.target.value)}
             />
             <div className="flex justify-end gap-2.5 pt-1">
@@ -1761,7 +1739,7 @@ const TravelBuddyDetails = () => {
                 Keep Group
               </button>
               <button
-                onClick={handleCancelTrip}
+                disabled={busy} onClick={() => runAction(handleCancelTrip)}
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
               >
                 Cancel Trip
@@ -1787,7 +1765,7 @@ const TravelBuddyDetails = () => {
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
-                disabled={cancellingRequest}
+                disabled={busy || cancellingRequest}
                 onClick={() => setShowCancelJoinModal(false)}
                 className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition-colors cursor-pointer"
               >
@@ -1795,8 +1773,8 @@ const TravelBuddyDetails = () => {
               </button>
               <button
                 type="button"
-                disabled={cancellingRequest}
-                onClick={handleCancelJoinRequest}
+                disabled={busy || cancellingRequest}
+                onClick={() => runAction(handleCancelJoinRequest)}
                 className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-xs shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
               >
                 {cancellingRequest ? "Cancelling..." : "Withdraw"}
