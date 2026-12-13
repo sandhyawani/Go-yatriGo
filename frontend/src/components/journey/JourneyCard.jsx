@@ -2,14 +2,11 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { Calendar, MapPin, ShieldCheck, ArrowRight, Image as ImageIcon, Sparkles, Clock, CheckCircle2, XCircle } from "lucide-react";
 import Avatar from "../common/Avatar";
-import { getJourneyLifecycle } from "../../utils/journeyLifecycle";
+import { hubDates, hubMembers, hubSource, hubStatus } from "../../utils/journeyHub";
 
 const JourneyCard = ({ journey, onCheckInClick }) => {
-  const isSolo =
-    journey.journeyType === "Solo Journey" ||
-    journey.journeyType === "Solo" ||
-    (journey.members?.length <= 1 && !journey.journeyType?.includes("Shared"));
-
+  const participants = hubMembers(journey);
+  const isSolo = hubSource(journey) === "solo";
   const getJourneyTypeBadge = () => {
     if (journey.sourceType === "explore") {
       return "Explore Group";
@@ -20,36 +17,27 @@ const JourneyCard = ({ journey, onCheckInClick }) => {
     return "Friends Journey";
   };
 
-  const defaultCover =
-    "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80";
-
-  const lifecycle = getJourneyLifecycle(journey);
-  const isCancelledStatus = lifecycle.isCancelled;
-  const isCompleted = lifecycle.isCompleted;
-  const isOngoing = lifecycle.isOngoing;
-  const isUpcoming = !isCancelledStatus && !isCompleted && !isOngoing;
+  const defaultCover = (process.env.PUBLIC_URL || "") + "/travel_hero_bg.jpg";
+  const phase = hubStatus(journey);
+  const isOngoing = phase === "active";
+  const isCompleted = phase === "completed";
+  const isUpcoming = phase === "upcoming";
 
   const getSignatureCode = () => {
     const prefix = "GY";
     const dest = journey.destination || journey.title || "UNK";
     const titleCode = dest.replace(/[^A-Za-z]/g, "").substring(0, 3).toUpperCase() || "UNK";
     const date = journey.startDate ? new Date(journey.startDate) : new Date();
-    const mm = String(date.getMonth() + 1).padStart(2, "0");
-    const dd = String(date.getDate()).padStart(2, "0");
+    const mm = String(date.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(date.getUTCDate()).padStart(2, "0");
     return `${prefix} • ${titleCode} • ${mm}${dd}`;
   };
 
-  const durationDays = journey.durationDays || (journey.startDate && journey.endDate
-    ? Math.max(1, Math.ceil((new Date(journey.endDate) - new Date(journey.startDate)) / (1000 * 60 * 60 * 24)))
-    : 1);
-
-  const currentDay = journey.startDate
-    ? Math.max(1, Math.ceil((Date.now() - new Date(journey.startDate).getTime()) / (1000 * 60 * 60 * 24)))
-    : 1;
+  const { durationDays, currentDay, untilStart } = hubDates(journey);
 
   const progressPercent = isCompleted
     ? 100
-    : isOngoing
+    : isOngoing && durationDays
     ? Math.min(100, Math.round((currentDay / durationDays) * 100))
     : 0;
 
@@ -58,6 +46,7 @@ const JourneyCard = ({ journey, onCheckInClick }) => {
       <div className="relative h-[148px] sm:h-[156px] w-full overflow-hidden bg-slate-100 shrink-0">
         <img
           src={journey.coverImage || defaultCover}
+          loading="lazy" onError={e => { if (e.currentTarget.getAttribute("src") !== defaultCover) e.currentTarget.src = defaultCover; }}
           alt={journey.title}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
         />
@@ -116,19 +105,19 @@ const JourneyCard = ({ journey, onCheckInClick }) => {
             <span>
               {journey.startDate
                 ? new Date(journey.startDate).toLocaleDateString("en-US", {
-                    month: "short",
+                    timeZone: "UTC", month: "short",
                     day: "numeric",
                   })
                 : "TBD"}
             </span>
             <span className="text-slate-300">•</span>
-            <span>{durationDays} {durationDays === 1 ? "Day" : "Days"}</span>
+            <span>{durationDays ? durationDays + (durationDays === 1 ? " Day" : " Days") : "Dates pending"}</span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <div className="flex items-center -space-x-1.5">
-              {journey.members && journey.members.length > 0 ? (
-                journey.members.slice(0, 2).map((m, i) => (
+              {participants.length > 0 ? (
+                participants.slice(0, 2).map((m, i) => (
                   <div
                     key={i}
                     className="w-5 h-5 rounded-full border border-white overflow-hidden bg-slate-200 shrink-0 shadow-xs"
@@ -147,7 +136,7 @@ const JourneyCard = ({ journey, onCheckInClick }) => {
               )}
             </div>
             <span className="text-[10.5px] font-bold text-text-secondary">
-              {isSolo ? "Solo" : `${Math.max(1, journey.members?.length || journey.memberCount || 1)}`}
+              {isSolo ? "Solo" : `${participants.length || journey.memberCount || 0}`}
             </span>
           </div>
         </div>
@@ -157,7 +146,7 @@ const JourneyCard = ({ journey, onCheckInClick }) => {
             <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-800">
               <span className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 animate-pulse" />
-                Day {Math.min(currentDay, durationDays)} of {durationDays}
+                {durationDays ? "Day " + currentDay + " of " + durationDays : "In progress"}
               </span>
               <span className="text-brand font-extrabold">{progressPercent}% Complete</span>
             </div>
@@ -176,7 +165,8 @@ const JourneyCard = ({ journey, onCheckInClick }) => {
             </span>
             <span className="text-brand font-extrabold">
               {(() => {
-                const diffDays = Math.ceil((new Date(journey.startDate) - Date.now()) / (1000 * 60 * 60 * 24));
+                const diffDays = untilStart;
+                if (!Number.isFinite(diffDays)) return "Date pending";
                 if (diffDays <= 0) return "Departs today";
                 if (diffDays === 1) return "Departs tomorrow";
                 return `Starts in ${diffDays}d`;

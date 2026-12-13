@@ -1,3 +1,35 @@
+import React from "react";
+import { Link, useLocation } from "react-router-dom";
+import { ICONS } from "../constants/icons";
+import { useSidebar } from "../SidebarProvider";
+import { useNotifications } from "../hooks/useNotifications";
+
+const MobileTopHeader = () => {
+  const location = useLocation();
+  const { user, setIsSearchOpen, showNotifPanel, setShowNotifPanel } = useSidebar();
+  const { unreadCount } = useNotifications();
+
+  const path = location.pathname;
+  const isChatRoom = /^\/social\/chat\/[^/]+$/.test(path);
+  const hideTopHeader =
+    isChatRoom ||
+    path.startsWith("/social/buddy/new") ||
+    path.startsWith("/social/buddy/edit") ||
+    path.startsWith("/social/journeys/") ||
+    path.startsWith("/social/journey/") ||
+    path.startsWith("/updateProfile");
+
+  if (hideTopHeader) return null;
+
+  return (
+    <div className="lg:hidden relative shrink-0 bg-white z-[990] px-4 sm:px-5 min-h-[calc(3.25rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-slate-100 flex justify-between items-center">
+      {location.pathname.startsWith("/settings/") ? (
+        <Link
+          to="/settings"
+          className="flex items-center gap-1.5 sm:gap-2 text-text-primary font-semibold text-[14px] sm:text-[15px] hover:text-brand transition-colors truncate"
+        >
+          <ICONS.ArrowLeft className="w-5 h-5 text-brand shrink-0" />
+          <span className="truncate">Settings</span>
         </Link>
       ) : (
         <Link to="/" className="flex items-center gap-1.5 sm:gap-2 min-w-0">

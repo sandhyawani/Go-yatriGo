@@ -91,7 +91,7 @@ exports.inviteMembers = async (req, res) => {
         inviteeId: targetId,
         status: "pending"
       });
-      if (existingPendingInvite) {
+      if (existingPendingInvite && (!existingPendingInvite.expiresAt || existingPendingInvite.expiresAt > new Date())) {
         continue;
       }
 
@@ -112,8 +112,8 @@ exports.inviteMembers = async (req, res) => {
       }
 
       const invite = await JourneyInvitation.findOneAndUpdate(
-        { journeyId: id, inviteeId: targetId },
-        { inviterId: userId, type: "invitation", status: "pending", role: role || "Member" },
+        existingPendingInvite ? { _id: existingPendingInvite._id } : { journeyId: id, inviteeId: targetId },
+        { inviterId: userId, type: "invitation", status: "pending", role: role || "Member", expiresAt: new Date(Date.now() + 7 * 86400000) },
         { upsert: true, new: true }
       );
       createdInvites.push(invite);
@@ -176,6 +176,11 @@ exports.acceptInvitation = async (req, res) => {
         return res.status(403).json({ success: false, message: "Not authorized for this invitation" });
       }
 
+      if (invitation.expiresAt && invitation.expiresAt <= new Date()) {
+        if (session) { await session.abortTransaction(); await session.endSession(); }
+        return res.status(410).json({ success: false, message: "Invitation expired. Ask the host for a new invitation." });
+      }
+
       const targetUserId = invitation.type === "request" ? invitation.inviterId : invitation.inviteeId;
 
       if (session) {
@@ -217,16 +222,22 @@ exports.acceptInvitation = async (req, res) => {
 
       if (!updatedJourney) {
         const currentJourney = await Journey.findById(journey._id).session(session || null);
+        const alreadyJoined = currentJourney?.members?.some(m =>
+          String(m.user?._id || m.user) === String(targetUserId) && (!m.status || m.status === "active"));
+        if (alreadyJoined) {
+          invitation.status = "accepted";
+          await invitation.save(sessionOpt);
+          if (session) { await session.commitTransaction(); await session.endSession(); }
+          return res.json({ success: true, message: "Already a member", journey: currentJourney });
+        }
         if (currentJourney && currentJourney.members.length >= (currentJourney.maxMembers || 50)) {
           invitation.status = "capacity_full";
           await invitation.save(sessionOpt);
           if (session) { await session.commitTransaction(); session.endSession(); }
           return res.status(400).json({ success: false, message: "Journey capacity is full" });
         } else {
-          invitation.status = "accepted";
-          await invitation.save(sessionOpt);
-          if (session) { await session.commitTransaction(); session.endSession(); }
-          return res.json({ success: true, message: "User is already a member", journey: currentJourney || journey });
+          if (session) { await session.abortTransaction(); await session.endSession(); }
+          return res.status(409).json({ success: false, message: "Journey is no longer open for joining." });
         }
       }
 
@@ -323,17 +334,14 @@ exports.rejectInvitation = async (req, res) => {
   try {
     const invitationId = req.params.invitationId || req.params.id;
     
-    const inv = await JourneyInvitation.findById(invitationId);
+    const inv = await JourneyInvitation.findOneAndUpdate(
+      { _id: invitationId, inviteeId: req.user._id || req.user.id, status: "pending",
+        $or: [{ expiresAt: { $gt: new Date() } }, { expiresAt: null }] },
+      { $set: { status: "rejected" } }, { new: true }
+    );
     if (!inv) {
-      return res.status(404).json({ success: false, message: "Invitation not found" });
+      return res.status(409).json({ success: false, message: "No active invitation found for this account." });
     }
-
-    if (inv.status !== "pending") {
-      return res.status(400).json({ success: false, message: `Cannot reject invitation that is already ${inv.status}` });
-    }
-
-    inv.status = "rejected";
-    await inv.save();
 
     if (inv.journeyId) {
       const pendingCount = await JourneyInvitation.countDocuments({ journeyId: inv.journeyId, status: "pending" });

@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { Link } from "react-router-dom";
 import { Compass, Plus, Sparkles, Mail, Calendar, Navigation, BookOpen, Layers, ChevronRight, ChevronDown, MapPin, XCircle, Clock, Check, ShieldCheck } from "lucide-react";
-import moment from "moment";
+import { hubDates, hubSource, hubStatus, invitationState } from "../../utils/journeyHub";
 import axiosInstance from "../../api/axios";
 import JourneyCard from "../../components/journey/JourneyCard";
 import JourneyInvitationCard from "../../components/journey/JourneyInvitationCard";
@@ -13,7 +13,7 @@ import { useSidebar } from "../../components/social/sidebar/SidebarProvider";
 const MyJourneys = () => {
   const { user } = useAuth();
   const myUserId = user?._id || user?.id;
-  const navigate = useNavigate();
+
   const [journeys, setJourneys] = useState([]);
   const [invitations, setInvitations] = useState([]);
   const [activeTab, setActiveTab] = useState("all");
@@ -33,122 +33,74 @@ const MyJourneys = () => {
     }
   };
 
-  useEffect(() => {
-    axiosInstance
-    .get("/journeys/invitations/my?status=pending")
-    .then((res) => {
-      if (res.data?.success) setInvitations(res.data.invitations || []);
-    })
-    .catch(() => {});
+  const [failure, setFailure] = useState({ trips: false, invitations: false });
+  const [invitesLoading, setInvitesLoading] = useState(true);
+  const [now, setNow] = useState(() => new Date());
+  const inflight = useRef(null);
+  const fetchJourneys = useCallback(() => {
+    inflight.current?.abort();
+    const controller = new AbortController();
+    inflight.current = controller;
+    const { signal } = controller;
+    const load = async (url, field, apply, busy, key) => {
+      busy(true);
+      try {
+        const { data } = await axiosInstance.get(url, { signal });
+        if (signal.aborted) return;
+        if (!data?.success || !Array.isArray(data[field])) throw new Error("Invalid response");
+        const unique = new Map();
+        for (const row of data[field]) if (row?._id) unique.set(String(row._id), row);
+        apply(Array.from(unique.values()));
+        setFailure(prev => ({ ...prev, [key]: false }));
+      } catch {
+        if (!signal.aborted) setFailure(prev => ({ ...prev, [key]: true }));
+      } finally {
+        if (!signal.aborted) busy(false);
+      }
+    };
+    load("/journeys/my", "journeys", setJourneys, setLoading, "trips");
+    load("/journeys/invitations/my?status=all", "invitations", setInvitations, setInvitesLoading, "invitations");
   }, []);
 
-  const fetchJourneys = () => {
-    setLoading(true);
-    const invitesPromise = axiosInstance
-    .get("/journeys/invitations/my?status=pending")
-    .then((res) => {
-      if (res.data?.success) setInvitations(res.data.invitations || []);
-    })
-    .catch(() => {});
-
-    if (activeTab === "Invites") {
-      invitesPromise.finally(() => setLoading(false));
-      return;
-    }
-
-    axiosInstance.get(`/journeys/my`)
-    .then((result) => {
-      let privateJourneys = [];
-
-      if (result.data?.success) {
-        privateJourneys = result.data.journeys || [];
-      }
-
-      let combined = [...privateJourneys];
-
-      if (activeTab === "all") {
-        const now = moment();
-        combined.sort((a, b) => {
-          const getPriority = (j) => {
-            const s = (j.status || "").toLowerCase();
-            if (s === "cancelled") return 5;
-            if (s === "ongoing") return 1;
-            if (s === "upcoming" || s === "planning") return 2;
-            if (s === "completed") return 3;
-            return 4;
-          };
-          const pa = getPriority(a), pb = getPriority(b);
-          if (pa !== pb) return pa - pb;
-          if (pa === 3) return new Date(b.endDate || b.startDate) - new Date(a.endDate || a.startDate);
-          return new Date(a.startDate) - new Date(b.startDate);
-        });
-      } else if (activeTab === "Completed") {
-        combined.sort((a, b) => new Date(b.startDate) - new Date(a.startDate));
-      }
-
-      setJourneys(combined);
-    }).catch((err) => {
-      console.error("Error loading journeys:", err);
-    }).finally(() => setLoading(false));
-  };
+  useEffect(() => {
+    setJourneys([]);
+    setInvitations([]);
+    fetchJourneys();
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => { clearInterval(timer); inflight.current?.abort(); };
+  }, [myUserId, fetchJourneys]);
 
   useEffect(() => {
     setViewAllCompleted(false);
     setViewAllJourneys(false);
     setSourceFilter("all");
-    fetchJourneys();
-
   }, [activeTab]);
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const isInvitationExpired = (inv) => {
-    if (inv.status === "expired") return true;
-    if (!inv.journeyId?.startDate) return false;
-    const diffMs = new Date(inv.journeyId.startDate) - new Date();
-    const daysLeft = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-    return daysLeft <= 0;
-  };
-
-  const activeInvitations = invitations.filter((inv) => {
-    if (!inv.journeyId) return false;
-    const isPending = inv.status === "pending";
-    const notCompleted =
-      inv.journeyId?.status !== "Completed" &&
-      inv.journeyId?.status !== "Cancelled";
-    const notExpired = !isInvitationExpired(inv);
-    return isPending && notCompleted && notExpired;
-  });
-
-  const getJourneyStatusKey = (journey) => {
-    const s = String(journey?.status || "").trim().toLowerCase();
-    if (s === "cancelled" || journey?.isCancelled) return "cancelled";
-    if (s === "ongoing") return "active";
-    if (s === "completed") return "completed";
-    return "upcoming";
-  };
+  const visibleInvites = invitations.filter(inv => inv.journeyId?._id);
+  const activeInvitations = visibleInvites.filter(inv => invitationState(inv, now) === "pending");
+  const pastInvitations = visibleInvites.filter(inv => invitationState(inv, now) !== "pending");
+  const getJourneyStatusKey = journey => hubStatus(journey, now);
+  const order = ["active", "upcoming", "completed", "cancelled"];
+  const wanted = activeTab === "Ongoing" ? "active" : activeTab.toLowerCase();
+  const tabRows = journeys.filter(j => wanted === "all" || getJourneyStatusKey(j) === wanted);
+  const filteredJourneys = tabRows.filter(j => sourceFilter === "all" || hubSource(j) === sourceFilter)
+    .sort((a,b) => {
+      const phase = getJourneyStatusKey(a);
+      const priority = order.indexOf(phase) - order.indexOf(getJourneyStatusKey(b));
+      if (priority) return priority;
+      return phase === "completed" || phase === "cancelled"
+        ? new Date(b.endDate || b.startDate) - new Date(a.endDate || a.startDate)
+        : new Date(a.startDate) - new Date(b.startDate);
+    });
+  const activeJourney = filteredJourneys.find(j => getJourneyStatusKey(j) === "active");
+  const invitesTab = activeTab === "Invites";
+  const failed = invitesTab ? failure.invitations : failure.trips;
+  const waiting = invitesTab ? invitesLoading : loading;
 
   const upcomingCount = journeys.filter(j => getJourneyStatusKey(j) === "upcoming").length;
   const activeCount = journeys.filter(j => getJourneyStatusKey(j) === "active").length;
   const completedCount = journeys.filter(j => getJourneyStatusKey(j) === "completed").length;
   const cancelledCount = journeys.filter(j => getJourneyStatusKey(j) === "cancelled").length;
-
-  const journeySummary = loading 
-    ? "Loading your journeys..." 
-    : (journeys.length > 0
-      ? `${upcomingCount} Upcoming · ${activeCount} Active · ${completedCount} Completed${cancelledCount ? ` · ${cancelledCount} Cancelled` : ""}`
-      : "Plan your next adventure");
-
-  const pastInvitations = invitations.filter((inv) => {
-    if (!inv.journeyId) return false;
-    const isProcessed = inv.status !== "pending";
-    const isCompleted =
-      inv.journeyId?.status === "Completed" ||
-      inv.journeyId?.status === "Cancelled";
-    const isExpired = isInvitationExpired(inv);
-    return isProcessed || isCompleted || isExpired;
-  });
 
   const tabs = [
   {
@@ -190,8 +142,8 @@ const MyJourneys = () => {
   }];
 
   return (
-    <div className="min-h-screen bg-background pb-24 lg:pb-8">
-      <div className="lg:hidden px-4 pt-3 pb-1">
+    <div className="min-h-full bg-background pb-6">
+      <div className="lg:hidden pt-1 pb-1">
         <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200/80 shadow-xs">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -225,7 +177,7 @@ const MyJourneys = () => {
         </div>
       </div>
 
-      <div className="hidden lg:block max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-7">
+      <div className="hidden lg:block max-w-7xl mx-auto pt-1">
         <div className="relative overflow-hidden bg-white rounded-3xl p-6 border border-slate-200/80 shadow-[0_4px_24px_rgba(0,0,0,0.03)]">
           <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-primary-200/20 via-primary-100/10 to-transparent rounded-full blur-3xl pointer-events-none" />
 
@@ -286,7 +238,7 @@ const MyJourneys = () => {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 lg:pt-6 space-y-6">
+      <div className="max-w-7xl mx-auto pt-4 lg:pt-6 space-y-6">
 
         <div className="sticky top-0 lg:top-auto z-20 pt-2 lg:pt-0 bg-background/90 lg:bg-transparent backdrop-blur-md -mx-4 sm:mx-0">
           <div className="w-full overflow-x-auto scrollbar-none pb-1">
@@ -328,15 +280,22 @@ const MyJourneys = () => {
           </div>
         </div>
 
-        {loading ?
+        {failed && !waiting && (
+          <div role="alert" className="flex items-center justify-between gap-3 p-4 rounded-xl bg-white text-sm">
+            Could not refresh {invitesTab ? "invitations" : "journeys"}.
+            <button type="button" className="btn-primary" onClick={fetchJourneys}>Retry</button>
+          </div>
+        )}
+        {waiting ?
         <div className="py-16 text-center">
             <div className="w-12 h-12 mx-auto mb-3 rounded-xl bg-brand-50 flex items-center justify-center text-brand">
               <Compass className="w-6 h-6 text-brand animate-spin" />
             </div>
             <p className="text-xs font-semibold text-text-muted">
-              Loading journey workspaces...
+              {invitesTab ? "Loading invitations…" : "Loading journeys…"}
             </p>
           </div> :
+        failed && !(invitesTab ? visibleInvites.length : journeys.length) ? null :
         activeTab === "Invites" ?
         <>
             {activeInvitations.length === 0 ?
@@ -352,7 +311,7 @@ const MyJourneys = () => {
                 </p>
               </div> :
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6">
                 {activeInvitations.map((inv) =>
             <JourneyInvitationCard
             key={inv._id}
@@ -386,7 +345,7 @@ const MyJourneys = () => {
                   <span>Past Invitations ({pastInvitations.length})</span>
                 </button>
                 {showPastInvites && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 mt-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6 mt-3">
                     {pastInvitations.map((inv) => (
                       <JourneyInvitationCard
                         key={inv._id}
@@ -463,13 +422,13 @@ const MyJourneys = () => {
                 </p>
               </div>
 
-              {journeys.filter((j) => j.sourceType === "explore").length === 0 ?
+              {filteredJourneys.filter((j) => j.sourceType === "explore").length === 0 ?
             <div className="py-10 text-center bg-slate-50/50 rounded-2xl border border-dashed border-slate-200 p-6">
                   <p className="text-xs text-text-muted font-semibold">No completed explore trips yet.</p>
                 </div> :
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 font-sans">
-                  {journeys.filter((j) => j.sourceType === "explore").map((j) =>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6 font-sans">
+                  {filteredJourneys.filter((j) => j.sourceType === "explore").map((j) =>
               <JourneyCard
               key={j._id}
               journey={j}
@@ -490,13 +449,13 @@ const MyJourneys = () => {
                 </p>
               </div>
 
-              {journeys.filter((j) => j.sourceType !== "explore").length === 0 ?
+              {filteredJourneys.filter((j) => j.sourceType !== "explore").length === 0 ?
             <div className="py-10 text-center bg-slate-50/50 rounded-2xl border border-dashed border-slate-200 p-6">
                   <p className="text-xs text-text-muted font-semibold">No completed journeys with trip mates yet.</p>
                 </div> :
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 font-sans">
-                  {journeys.filter((j) => j.sourceType !== "explore").map((j) =>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6 font-sans">
+                  {filteredJourneys.filter((j) => j.sourceType !== "explore").map((j) =>
               <JourneyCard
               key={j._id}
               journey={j}
@@ -509,7 +468,7 @@ const MyJourneys = () => {
           </div> :
 
         <div className="space-y-6">
-            {activeTab === "Ongoing" && journeys.length > 0 &&
+            {activeTab === "Ongoing" && activeJourney &&
           <>
                 <div className="bg-slate-900 text-white rounded-3xl p-6 sm:p-7 shadow-xl border border-slate-800/80 mb-4 relative overflow-hidden animate-fade-in">
                   <div className="absolute right-6 top-1/2 -translate-y-1/2 opacity-5 pointer-events-none hidden md:block">
@@ -525,20 +484,18 @@ const MyJourneys = () => {
                       </div>
                       <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white m-0">
                         {(() => {
-                          const j0 = journeys[0];
-                          const durationDays = j0.durationDays || (j0.startDate && j0.endDate ? Math.max(1, Math.ceil((new Date(j0.endDate) - new Date(j0.startDate)) / (1000 * 60 * 60 * 24))) : 1);
-                          const currentDay = j0.startDate ? Math.max(1, Math.ceil((Date.now() - new Date(j0.startDate).getTime()) / (1000 * 60 * 60 * 24))) : 1;
-                          return `${j0.title} is Underway · Day ${Math.min(currentDay, durationDays)} of ${durationDays}`;
+                          const { currentDay, durationDays } = hubDates(activeJourney, now);
+                          return durationDays ? activeJourney.title + " · Day " + currentDay + " of " + durationDays : activeJourney.title;
                         })()}
                       </h2>
                       <p className="text-xs text-slate-300 font-semibold flex items-center gap-2 m-0">
                         <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                        <span>{journeys[0].from ? `${journeys[0].from} ` : ""}{journeys[0].from && "→"} {journeys[0].destination}</span>
+                        <span>{activeJourney.from ? `${activeJourney.from} ` : ""}{activeJourney.from && "→"} {activeJourney.destination}</span>
                         <span className="opacity-40">•</span>
                         <span className="text-slate-300">
-                          {journeys[0].safetyState?.nextExpectedMilestone
-                            ? `Next: ${journeys[0].safetyState.nextExpectedMilestone}`
-                            : journeys[0].safetyState?.isSafetyComplete
+                          {activeJourney.safetyState?.nextExpectedMilestone
+                            ? `Next: ${activeJourney.safetyState.nextExpectedMilestone}`
+                            : activeJourney.safetyState?.isSafetyComplete
                             ? "All milestones completed"
                             : "Safety check-in ready"}
                         </span>
@@ -546,13 +503,13 @@ const MyJourneys = () => {
                     </div>
                     <div className="flex items-center gap-2.5 shrink-0">
                       <Link
-                        to={`/social/journeys/${journeys[0]._id}`}
+                        to={`/social/journeys/${activeJourney._id}`}
                         className="px-5 py-2.5 bg-white hover:bg-slate-100 text-slate-900 font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-sm transition-all active:scale-95 flex items-center gap-1.5"
                       >
                         Open Journey
                       </Link>
                       <button
-                        onClick={() => setCheckInJourney(journeys[0])}
+                        onClick={() => setCheckInJourney(activeJourney)}
                         className="px-5 py-2.5 bg-brand hover:bg-brand-dark text-white font-extrabold text-xs uppercase tracking-wider rounded-xl shadow-md shadow-brand/20 transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
                       >
                         Check In
@@ -569,7 +526,7 @@ const MyJourneys = () => {
                     <div>
                       <span className="text-[10px] font-black text-text-muted uppercase tracking-wide">Next Milestone</span>
                       <p className="text-xs font-black text-text-primary m-0 truncate max-w-[180px]">
-                        {journeys[0].safetyState?.nextExpectedMilestone || (journeys[0].safetyState?.isSafetyComplete ? "Complete" : "Ready")}
+                        {activeJourney.safetyState?.nextExpectedMilestone || (activeJourney.safetyState?.isSafetyComplete ? "Complete" : "Ready")}
                       </p>
                     </div>
                   </div>
@@ -581,7 +538,7 @@ const MyJourneys = () => {
                     <div>
                       <span className="text-[10px] font-black text-text-muted uppercase tracking-wide">Safety Checkpoints</span>
                       <p className="text-xs font-black text-text-primary m-0">
-                        {journeys[0].safetyState?.completedMilestones?.length ?? 0}/5 Completed
+                        {activeJourney.safetyState?.completedMilestones?.length ?? 0} completed
                       </p>
                     </div>
                   </div>
@@ -593,7 +550,7 @@ const MyJourneys = () => {
                     <div>
                       <span className="text-[10px] font-black text-text-muted uppercase tracking-wide">Journey Activity</span>
                       <p className="text-xs font-black text-text-primary m-0">
-                        {journeys[0].timeline?.length ?? 0} {journeys[0].timeline?.length === 1 ? "Update" : "Updates"}
+                        {activeJourney.timeline?.length ?? 0} {activeJourney.timeline?.length === 1 ? "Update" : "Updates"}
                       </p>
                     </div>
                   </div>
@@ -601,34 +558,14 @@ const MyJourneys = () => {
               </>}
 
             {(() => {
-            const hasExplore = journeys.some((j) => j.sourceType === "explore");
-            const hasPrivate = journeys.some((j) => j.sourceType !== "explore");
-            const showFilter = hasExplore && hasPrivate;
-
-            const filteredJourneys = journeys.filter((j) => {
-              if (activeTab !== "all" && activeTab !== "Scrapbooks") {
-                const statusKey = getJourneyStatusKey(j);
-                const tabKey = activeTab.toLowerCase();
-                if (tabKey === "ongoing" && statusKey !== "active") return false;
-                if (tabKey === "upcoming" && statusKey !== "upcoming") return false;
-                if (tabKey === "completed" && statusKey !== "completed") return false;
-                if (tabKey === "cancelled" && statusKey !== "cancelled") return false;
-              } else if (activeTab === "Scrapbooks") {
-                const statusKey = getJourneyStatusKey(j);
-                if (statusKey !== "completed") return false;
-              }
-
-              const isSolo = j.journeyType === "Solo Journey" || j.journeyType === "Solo" || (j.members?.length <= 1 && !j.journeyType?.toLowerCase().includes("shared"));
-              if (sourceFilter === "explore") return j.sourceType === "explore";
-              if (sourceFilter === "friends") return j.sourceType !== "explore" && !isSolo;
-              if (sourceFilter === "solo") return j.sourceType !== "explore" && isSolo;
-              return true;
-            });
-
+            const showFilter = new Set(tabRows.map(hubSource)).size > 1 || sourceFilter !== "all";
             const displayList = activeTab === "Completed" || !viewAllJourneys ?
             filteredJourneys.slice(0, 3) :
             filteredJourneys;
 
+            if (!filteredJourneys.length && sourceFilter !== "all") {
+              return <div className="p-5 text-center">No journeys match this filter. <button className="text-brand font-bold" onClick={() => setSourceFilter("all")}>Clear filter</button></div>;
+            }
             if (filteredJourneys.length === 0) {
               return (
                 <div className="py-14 text-center bg-surface rounded-[var(--radius-card)] border border-border-default/60 p-6 max-w-sm mx-auto space-y-3 shadow-soft">
@@ -675,7 +612,7 @@ const MyJourneys = () => {
                           <button
                             key={opt.key}
                             type="button"
-                            onClick={() => setSourceFilter(opt.key)}
+                            onClick={() => { setViewAllJourneys(false); setSourceFilter(opt.key); }}
                             className={`tab-pill shrink-0 ${
                               sourceFilter === opt.key
                                 ? "tab-pill-active"
@@ -688,7 +625,7 @@ const MyJourneys = () => {
                       </div>
                     </div>}
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6">
                     {displayList.map((j) =>
                   <JourneyCard
                   key={j._id}
@@ -699,7 +636,7 @@ const MyJourneys = () => {
                 </>);
 
           })()}
-            {activeTab === "Completed" && journeys.length > 3 && (
+            {activeTab === "Completed" && filteredJourneys.length > 3 && (
               <div className="flex justify-center pt-2">
                 <button
                   onClick={() => setViewAllCompleted(true)}
@@ -711,13 +648,13 @@ const MyJourneys = () => {
               </div>
             )}
 
-            {activeTab !== "Completed" && journeys.length > 3 && !viewAllJourneys && (
+            {activeTab !== "Completed" && filteredJourneys.length > 3 && !viewAllJourneys && (
               <div className="flex justify-center pt-2">
                 <button
                   onClick={() => setViewAllJourneys(true)}
                   className="px-6 py-3 bg-white border border-slate-200 text-text-primary hover/80 font-bold text-xs uppercase tracking-wider rounded-2xl shadow-xs transition-all active:scale-95 flex items-center gap-2 cursor-pointer"
                 >
-                  <span>View More Journeys ({journeys.length - 3} more)</span>
+                  <span>View More Journeys ({filteredJourneys.length - 3} more)</span>
                   <ChevronRight className="w-4 h-4 text-text-muted" />
                 </button>
               </div>
@@ -731,7 +668,7 @@ const MyJourneys = () => {
         journey={checkInJourney}
         isOpen={Boolean(checkInJourney)}
         onClose={() => setCheckInJourney(null)}
-        onCheckedIn={() => fetchJourneys()}
+
         onSuccess={() => {
           fetchJourneys();
         }}

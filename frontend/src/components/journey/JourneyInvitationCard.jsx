@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Calendar, MapPin, Check, ArrowRight, Clock } from "lucide-react";
 import axiosInstance from "../../api/axios";
@@ -6,6 +6,8 @@ import { showToast } from "../../utils/showToast";
 import { getEligibilityErrorMessage } from "../../utils/journeyLifecycle";
 import { useAuth } from "../../context/authContext";
 import { isActuallyVerified } from "../../utils/verification";
+
+import { invitationState } from "../../utils/journeyHub";
 
 const VERIFICATION_REQUIRED_MESSAGE =
   "Your account must be verified before you can accept journey invitations. Please complete identity verification first.";
@@ -19,71 +21,45 @@ const JourneyInvitationCard = ({ invitation, onAction }) => {
   const journey = invitation.journeyId || {};
   const organizer = invitation.inviterId || {};
 
-  const handleAccept = async () => {
-    if (isUnverified) {
+  const pending = useRef(false);
+  const status = invitationState(invitation);
+  const isAccepted = status === "accepted";
+  const isDeclined = ["rejected", "declined"].includes(status);
+  const isOngoing = status === "expired" && journey.status === "Ongoing";
+  const isExpired = status !== "pending";
+  const closedLabel = status === "capacity_full" ? "Group full" : status === "cancelled" ? "Cancelled" : "Expired";
+  const deadline = Math.min(...[journey.startDate, invitation.expiresAt].filter(Boolean)
+    .map(value => new Date(value).getTime()).filter(Number.isFinite));
+  const daysLeft = Math.ceil((deadline - Date.now()) / 86400000);
+  const isExpiringSoon = !isExpired && daysLeft <= 2 && daysLeft > 0;
+
+  const respond = async action => {
+    if (pending.current) return;
+    if (invitationState(invitation) !== "pending") {
+      showToast.error("This invitation is no longer available.");
+      return;
+    }
+    if (action === "accept" && isUnverified) {
       showToast.error(VERIFICATION_REQUIRED_MESSAGE);
       return;
     }
-    setLoadingAction("accept");
+    pending.current = true;
+    setLoadingAction(action);
+    let done = false;
     try {
-      const res = await axiosInstance.post(
-      `/journeys/invitations/${invitation._id}/accept`
-      );
-      if (res.data?.success) {
-        if (onAction) onAction(invitation._id, "accepted");
-
-        const redirectUrl =
-        res.data.redirectUrl || `/social/journeys/${journey._id}`;
-        navigate(redirectUrl);
-      }
+      const res = await axiosInstance.post("/journeys/invitations/" + invitation._id + "/" + action);
+      if (!res.data?.success) throw new Error("Invitation not confirmed");
+      done = true;
+      onAction?.(invitation._id, action === "accept" ? "accepted" : "rejected");
+      if (action === "accept") navigate("/social/journeys/" + journey._id);
+      else showToast.success("Invitation declined");
     } catch (err) {
-      if (err?.response?.status === 403) {
-        showToast.error(VERIFICATION_REQUIRED_MESSAGE);
-      } else {
-        console.error("Error accepting invite:", err);
-        showToast.error(getEligibilityErrorMessage(err, "Failed to accept invitation"));
-      }
+      showToast.error(getEligibilityErrorMessage(err, "Could not update this invitation. Please try again."));
     } finally {
+      if (!done) pending.current = false;
       setLoadingAction(null);
     }
   };
-
-  const handleDecline = async () => {
-    setLoadingAction("decline");
-    try {
-      const res = await axiosInstance.post(
-      `/journeys/invitations/${invitation._id}/reject`
-      );
-      if (res.data?.success) {
-        if (onAction) onAction(invitation._id, "rejected");
-      }
-    } catch (err) {
-      console.error("Error declining invite:", err);
-      showToast.error(getEligibilityErrorMessage(err, "Failed to decline invitation"));
-    } finally {
-      setLoadingAction(null);
-    }
-  };
-
-  const isAccepted = invitation.status === "accepted";
-  const isDeclined = invitation.status === "rejected" || invitation.status === "declined";
-
-  const getDaysLeft = () => {
-    if (!journey.startDate) return Infinity;
-    const diffMs = new Date(journey.startDate) - new Date();
-    return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-  };
-
-  const daysLeft = getDaysLeft();
-  const isOngoing = journey.status === "Ongoing";
-  const isExpired =
-    invitation.status === "expired" ||
-    daysLeft <= 0 ||
-    isOngoing ||
-    journey.status === "Completed" ||
-    journey.status === "Cancelled";
-
-  const isExpiringSoon = !isExpired && daysLeft <= 2 && daysLeft > 0;
 
   return (
     <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs hover:border-brand/40 transition-all space-y-3 relative overflow-hidden group animate-fade-in">
@@ -136,7 +112,7 @@ const JourneyInvitationCard = ({ invitation, onAction }) => {
           </span>
         ) : isExpired ? (
           <span className="text-[10px] font-bold text-rose-700 flex items-center gap-1 shrink-0 bg-rose-50/80 px-2 py-0.5 rounded-full border border-rose-200/80">
-            <Clock className="w-2.5 h-2.5 text-rose-500" /> Expired
+            <Clock className="w-2.5 h-2.5 text-rose-500" /> {closedLabel}
           </span>
         ) : isExpiringSoon ? (
           <span className="text-[10px] font-bold text-sky-800 flex items-center gap-1 shrink-0 bg-sky-50 px-2 py-0.5 rounded-full border border-sky-200/80">
@@ -162,7 +138,7 @@ const JourneyInvitationCard = ({ invitation, onAction }) => {
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-1">
             <h4 className="text-sm font-extrabold text-text-primary truncate m-0 group-hover:text-brand transition-colors">
-              {journey.title || "Secret Trip"}
+              {journey.title || "Untitled journey"}
             </h4>
             <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-background text-text-primary border border-slate-200/60 uppercase tracking-wider shrink-0">
               {journey.journeyType || "Travel Group"}
@@ -171,7 +147,7 @@ const JourneyInvitationCard = ({ invitation, onAction }) => {
           <div className="flex items-center gap-1.5 mt-1 text-[11px] text-text-muted truncate">
             <span className="flex items-center gap-1 truncate font-semibold text-text-primary">
               <MapPin className="w-3 h-3 text-rose-500 shrink-0" />{" "}
-              {journey.destination || "Anywhere"}
+              {journey.destination || "Destination pending"}
             </span>
             {journey.startDate && (
               <>
@@ -179,7 +155,7 @@ const JourneyInvitationCard = ({ invitation, onAction }) => {
                 <span className="flex items-center gap-1 shrink-0 text-text-muted">
                   <Calendar className="w-3 h-3 text-text-muted" />
                   {new Date(journey.startDate).toLocaleDateString("en-US", {
-                    month: "short",
+                    timeZone: "UTC", month: "short",
                     day: "numeric"
                   })}
                 </span>
@@ -208,13 +184,13 @@ const JourneyInvitationCard = ({ invitation, onAction }) => {
           </div>
         ) : isExpired ? (
           <div className="flex-1 py-2 px-3 rounded-xl bg-slate-50 text-text-muted text-xs font-semibold text-center select-none border border-slate-200/50">
-            Invitation Expired
+            {closedLabel}
           </div>
         ) : (
           <>
             <button
               type="button"
-              onClick={handleAccept}
+              onClick={() => respond("accept")}
               disabled={loadingAction !== null}
               title={isUnverified ? VERIFICATION_REQUIRED_MESSAGE : undefined}
               className={`flex-1 py-2 px-3 rounded-xl bg-brand hover:bg-brand text-white text-xs font-semibold shadow-sm shadow-brand/20 flex items-center justify-center gap-1.5 transition-all active:scale-95 disabled:opacity-50 whitespace-nowrap ${
@@ -232,7 +208,7 @@ const JourneyInvitationCard = ({ invitation, onAction }) => {
 
             <button
               type="button"
-              onClick={handleDecline}
+              onClick={() => respond("reject")}
               disabled={loadingAction !== null}
               className="flex-1 py-2 px-3 rounded-xl bg-background hover text-text-primary border border-slate-200/60 text-xs font-semibold transition-all disabled:opacity-50 whitespace-nowrap flex items-center justify-center"
             >
@@ -241,7 +217,7 @@ const JourneyInvitationCard = ({ invitation, onAction }) => {
           </>
         )}
 
-        {journey._id && !isAccepted && (
+        {journey._id && !isExpired && (
           <Link
             to={`/social/journeys/${journey._id}`}
             className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-background transition-colors shrink-0 flex items-center justify-center border border-slate-200/60"
