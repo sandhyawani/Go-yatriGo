@@ -42,6 +42,15 @@ const { syncJourneyStatus } = journeyLifecycleController;
 
 exports.createJourney = async (req, res) => {
   let session;
+  let retryId;
+  const replyToRetry = (saved) => {
+    if (String(saved.creator?._id || saved.creator) !== String(req.user._id || req.user.id)) {
+      return res.status(409).json({ success: false, message: "Trip request ID unavailable." });
+    }
+    return res.status(200).json({
+      success: true, message: "Journey already created", journey: normalizeJourneyUrls(saved)
+    });
+  };
   try {
     session = await mongoose.startSession();
     session.startTransaction();
@@ -147,15 +156,13 @@ exports.createJourney = async (req, res) => {
     }
 
     const { idempotencyKey } = req.body;
-    if (idempotencyKey && mongoose.isValidObjectId(idempotencyKey)) {
-      const existingKeyJourney = await Journey.findById(idempotencyKey).session(session);
-      if (existingKeyJourney) {
-        return res.status(200).json({
-          success: true,
-          message: "Journey created successfully",
-          journey: existingKeyJourney
-        });
+    if (idempotencyKey != null && idempotencyKey !== "") {
+      if (typeof idempotencyKey !== "string" || !/^[a-f0-9]{24}$/i.test(idempotencyKey)) {
+        return res.status(400).json({ success: false, message: "Invalid trip request ID." });
       }
+      retryId = idempotencyKey;
+      const saved = await Journey.findById(retryId).session(session);
+      if (saved) return replyToRetry(saved);
     }
 
     const user = await User.findById(userId).session(session);
@@ -318,6 +325,18 @@ exports.createJourney = async (req, res) => {
     const isDuplicateKey = error.code === 11000 && error.keyPattern && error.keyPattern.sourceType && error.keyPattern.sourceId;
     const isWriteConflict = error.code === 112 || (error.hasErrorLabel && error.hasErrorLabel('TransientTransactionError'));
     
+    // A simultaneous submission may have committed under the same unique _id.
+    if (retryId && (error.code === 11000 || isWriteConflict ||
+        error.hasErrorLabel?.("UnknownTransactionCommitResult"))) {
+      try {
+        const saved = await Journey.findById(retryId);
+        if (saved) return replyToRetry(saved);
+      } catch (readError) {
+        console.error("Failed to check committed trip:", readError);
+      }
+      return res.status(503).json({ success: false, message: "Could not confirm the trip. Retry the same draft." });
+    }
+
     if (isDuplicateKey || isWriteConflict) {
       const { sourceType, sourceId } = req.body;
       const finalSourceType = sourceType || "manual";
