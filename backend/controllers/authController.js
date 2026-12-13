@@ -13,7 +13,7 @@ const TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MIN_PASSWORD_LENGTH = 6;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEFAULT_AVATAR = "";
-const SAFE_RESET_MESSAGE = "If an account exists for that email, a password reset OTP has been sent.";
+const SAFE_RESET_MESSAGE = "If this account is eligible, check your inbox for a reset code.";
 
 const normalizeEmail = (email) =>
 typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -32,6 +32,7 @@ const createUsernameFromName = (name) => {
 const serializeUser = (user) => {
   const data = user?.toObject ? user.toObject() : { ...(user || {}) };
   delete data.password;
+  delete data.resetAttempts;
   delete data.resetPasswordToken;
   delete data.resetPasswordExpire;
   return normalizeUserUrls(data);
@@ -435,132 +436,76 @@ const logoutUser = async (req, res, next) => {
   }
 };
 
+const OTP_LIMIT = 5;
+const eligibleAccount = email => ({ email, isDeleted: { $ne: true }, isSuspended: { $ne: true } });
+const otpDigest = (email, otp) => crypto.createHmac("sha256", getJwtSecret())
+  .update(JSON.stringify(["password-reset", email, otp])).digest("hex");
+
 const resetpasswordrequest = async (req, res) => {
-  const email = normalizeEmail(req.body.email);
-
+  const email = normalizeEmail(req.body?.email);
+  if (!isValidEmail(email)) return res.status(400).json({ success: false, message: "Enter a valid email address." });
+  if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+    return res.status(503).json({ success: false, message: "Password recovery is temporarily unavailable." });
+  }
+  const reply = () => res.status(200).json({ success: true, message: SAFE_RESET_MESSAGE });
   try {
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        message: "Email is required"
-      });
-    }
-
-    if (!isValidEmail(email)) {
-      return res.status(400).json({
-        success: false,
-        message: "Please enter a valid email address"
-      });
-    }
-
-    const user = await User.findOne({ email });
-    if (!user || user.isDeleted || user.isSuspended) {
-      return res.status(200).json({
-        success: true,
-        message: SAFE_RESET_MESSAGE
-      });
-    }
-
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const resetPasswordToken = crypto.
-    createHash("sha256").
-    update(otp).
-    digest("hex");
-    const resetPasswordExpire = Date.now() + 15 * 60 * 1000;
-
-    await User.updateOne(
-    { _id: user._id },
-    { $set: { resetPasswordToken, resetPasswordExpire } }
-    );
-
-    const resetUrl = `${process.env.CLIENT_URL || "http://localhost:3000"}/reset-password`;
-    const message =
-    "You are receiving this email because a password reset was requested.\n\n" +
-    `Your OTP for password reset is: ${otp}\n\n` +
-    `Please enter this OTP on the password reset page: ${resetUrl}`;
-
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const resetPasswordToken = otpDigest(email, otp);
+    const resetPasswordExpire = new Date(Date.now() + 15 * 60 * 1000);
+    const user = await User.findOneAndUpdate(eligibleAccount(email),
+      { $set: { resetPasswordToken, resetPasswordExpire, resetAttempts: 0 } },
+      { new: true, projection: { _id: 1 } });
+    if (!user) return reply();
     try {
       await sendEmail({
-        to: user.email,
-        subject: "Password reset OTP",
-        text: message
+        to: email, subject: "Your Go YatriGo password reset code",
+        text: "Your six-digit code is " + otp + ". It expires in 15 minutes.\n\n" +
+          "Enter the code and your email on the password reset screen. Only the latest code works. " +
+          "If you did not request this, ignore this email. Never share this code."
       });
-
-      return res.status(200).json({
-        success: true,
-        message: SAFE_RESET_MESSAGE
-      });
-    } catch (error) {
-      console.error(error);
-      await User.updateOne(
-      { _id: user._id },
-      { $unset: { resetPasswordToken: 1, resetPasswordExpire: 1 } }
-      );
-
-      return res.status(500).json({
-        success: false,
-        message: "Email could not be sent"
-      });
+    } catch {
+      console.error("Password reset email delivery failed.");
+      await User.updateOne({ _id: user._id, resetPasswordToken, resetPasswordExpire },
+        { $unset: { resetPasswordToken: 1, resetPasswordExpire: 1, resetAttempts: 1 } });
     }
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error"
-    });
+    return reply();
+  } catch {
+    return res.status(503).json({ success: false, message: "Password recovery is temporarily unavailable." });
   }
 };
 
 const resetpassword = async (req, res) => {
+  const email = normalizeEmail(req.body?.email);
+  const otp = normalizeText(req.body?.otp);
+  const password = req.body?.password;
+  const invalid = () => res.status(400).json({ success: false, message: "Invalid or expired code." });
+  if (!isValidEmail(email) || !/^[0-9]{6}$/.test(otp)) return invalid();
+  if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+    return res.status(400).json({ success: false, message: "Password is too short." });
+  }
   try {
-    const submittedToken = normalizeText(req.params.token);
-    if (!submittedToken) {
-      return res.status(400).json({
-        success: false,
-        message: "Reset token is required"
-      });
+    const digest = otpDigest(email, otp);
+    const active = { ...eligibleAccount(email), resetPasswordExpire: { $gt: new Date() },
+      resetAttempts: { $lt: OTP_LIMIT } };
+    // Check the current challenge before charging a failed attempt.
+    const account = await User.findOne(active).select("+resetPasswordToken +resetPasswordExpire");
+    if (!account?.resetPasswordToken) return invalid();
+    const challenge = { ...active, _id: account._id, resetPasswordToken: account.resetPasswordToken,
+      resetPasswordExpire: { $eq: account.resetPasswordExpire, $gt: new Date() } };
+    if (digest !== account.resetPasswordToken) {
+      await User.updateOne(challenge, { $inc: { resetAttempts: 1 } });
+      return invalid();
     }
-
-    const resetPasswordToken = crypto.
-    createHash("sha256").
-    update(submittedToken).
-    digest("hex");
-
-    const user = await User.findOne({
-      resetPasswordToken,
-      resetPasswordExpire: { $gt: Date.now() }
-    }).select("+resetPasswordToken +resetPasswordExpire");
-
-    if (!user) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid or expired token"
-      });
-    }
-
-    if (!req.body.password || req.body.password.length < MIN_PASSWORD_LENGTH) {
-      return res.status(400).json({
-        success: false,
-        message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters`
-      });
-    }
-
-    user.password = await bcrypt.hash(req.body.password, 10);
-    user.resetPasswordToken = undefined;
-    user.resetPasswordExpire = undefined;
-
-    await user.save();
-
-    return res.status(200).json({
-      success: true,
-      message: "Password reset successfully"
-    });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error"
-    });
+    const hash = await bcrypt.hash(password, 10);
+    challenge.resetPasswordExpire.$gt = new Date();
+    const result = await User.updateOne(challenge, {
+      $set: { password: hash },
+      $unset: { resetPasswordToken: 1, resetPasswordExpire: 1, resetAttempts: 1 }
+    }, { runValidators: true });
+    if (result.modifiedCount !== 1) return invalid();
+    return res.status(200).json({ success: true, message: "Password reset successfully" });
+  } catch {
+    return res.status(503).json({ success: false, message: "Password recovery is temporarily unavailable." });
   }
 };
 
