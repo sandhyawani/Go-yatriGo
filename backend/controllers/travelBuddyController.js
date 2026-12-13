@@ -688,12 +688,12 @@ exports.getTravelBuddyTripById = async (req, res) => {
     }
 
     let trip = await TravelGroup.findById(req.params.id)
-      .populate("host", "name username pic img avatar rating isVerified bio city state")
+      .populate("host", "name username pic img avatar rating isVerified verificationStatus bio city state")
       .populate("members.user", "name username pic img avatar rating isVerified city state");
 
     if (!trip) {
       const journey = await Journey.findById(req.params.id)
-        .populate("creator", "name username pic img avatar rating isVerified bio city state")
+        .populate("creator", "name username pic img avatar rating isVerified verificationStatus bio city state")
         .populate("members.user", "name username pic img avatar rating isVerified city state");
       
       if (journey) {
@@ -950,7 +950,14 @@ exports.requestToJoinTrip = async (req, res) => {
 exports.manageJoinRequest = async (req, res) => {
   try {
     const hostId = req.user._id || req.user.id;
-    const { requestId, action } = req.body;
+    const { requestId, status } = req.body;
+    // Older notification screens send status instead of action.
+    const legacy = String(status || "").toLowerCase();
+    const action = req.body.action ?? (["approved","accepted","accept"].includes(legacy) ? "accept" :
+      ["reject","rejected"].includes(legacy) ? "reject" : null);
+    if (typeof requestId !== "string" || !mongoose.Types.ObjectId.isValid(requestId)) {
+      return res.status(400).json({ success: false, message: "Invalid request ID" });
+    }
     const io = req.app.get("io");
 
     if (!["accept", "reject"].includes(action)) {
@@ -966,6 +973,13 @@ exports.manageJoinRequest = async (req, res) => {
         return res.status(403).json({ success: false, code: "NOT_HOST", message: "Not authorized to manage join requests" });
       }
 
+      if (String(journeyReq.journeyId) !== String(req.params.id) || String(journeyReq.status).toLowerCase() !== "pending") {
+        return res.status(409).json({ success: false, message: "Request is no longer pending for this trip." });
+      }
+      const phase = getJourneyLifecycle(journey);
+      if (phase.isCancelled || phase.isCompleted || String(journey.status).toLowerCase() === "completed") {
+        return res.status(409).json({ success: false, message: "This trip is closed." });
+      }
       if (action === "accept") {
         journey = await syncJourneyStatus(journey);
         const eligibility = await canJoinJourney(journeyReq.userId, journey);
@@ -1070,6 +1084,13 @@ exports.manageJoinRequest = async (req, res) => {
       return res.status(403).json({ success: false, message: "Not authorized to manage join requests for this trip" });
     }
 
+    if (String(request.groupId) !== String(req.params.id) || String(request.status).toLowerCase() !== "pending") {
+      return res.status(409).json({ success: false, message: "Request is no longer pending for this trip." });
+    }
+    const phase = getJourneyLifecycle(trip);
+    if (phase.isCancelled || phase.isCompleted || String(trip.status).toLowerCase() === "completed") {
+      return res.status(409).json({ success: false, message: "This trip is closed." });
+    }
     if (action === "accept") {
       const overlappingCommitment = await getOverlappingCommitment(request.userId, trip.startDate, trip.endDate, trip._id);
       if (overlappingCommitment) {
@@ -1371,6 +1392,10 @@ exports.cancelTravelBuddyTrip = async (req, res) => {
   try {
     const userId = (req.user._id || req.user.id).toString();
     const groupId = req.params.id;
+    const reason = req.body?.cancellationReason ?? "";
+    if (typeof reason !== "string" || reason.trim().length > 500) {
+      return res.status(400).json({ success: false, message: "Use up to 500 characters for the reason." });
+    }
 
     if (!mongoose.Types.ObjectId.isValid(groupId)) {
       return res.status(400).json({ success: false, message: "Invalid trip ID format" });
@@ -1382,6 +1407,13 @@ exports.cancelTravelBuddyTrip = async (req, res) => {
         return res.status(403).json({ success: false, message: "Only the host can cancel this trip" });
       }
 
+      {
+        const phase = getJourneyLifecycle(journey);
+        if (phase.isCancelled || phase.isCompleted || String(journey.status).toLowerCase() === "completed") {
+          return res.status(409).json({ success: false, message: "This trip is already closed." });
+        }
+      }
+      journey.cancellationReason = reason.trim();
       journey.status = "Cancelled";
       journey.isCancelled = true;
       journey.cancelledAt = new Date();
@@ -1430,6 +1462,13 @@ exports.cancelTravelBuddyTrip = async (req, res) => {
       return res.status(403).json({ success: false, message: "Only the host can cancel this trip" });
     }
 
+    {
+      const phase = getJourneyLifecycle(trip);
+      if (phase.isCancelled || phase.isCompleted || String(trip.status).toLowerCase() === "completed") {
+        return res.status(409).json({ success: false, message: "This trip is already closed." });
+      }
+    }
+    trip.cancellationReason = reason.trim();
     trip.status = "cancelled";
     trip.isCancelled = true;
     trip.cancelledAt = new Date();
