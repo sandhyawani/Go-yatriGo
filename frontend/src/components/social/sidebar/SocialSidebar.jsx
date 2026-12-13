@@ -23,6 +23,8 @@ const SidebarLayout = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const isHomePage = location.pathname === "/";
+  const isChat = location.pathname.startsWith("/social/chat");
+  const fullHeight = isHomePage || isChat;
 
   const handleJourneyCreated = (newJourney) => {
     setIsCreateJourneyOpen(false);
@@ -31,40 +33,29 @@ const SidebarLayout = ({ children }) => {
     }
   };
 
-  React.useEffect(() => {
-    if (isHomePage) {
-      window.scrollTo(0, 0);
-      const el = document.getElementById("main-scroll-container");
-      if (el) el.scrollTop = 0;
-    }
-  }, [isHomePage]);
-
-  React.useEffect(() => {
-    if (!isHomePage) return;
-    const el = document.getElementById("main-scroll-container");
-    if (!el) return;
-
-    const enforceTop = () => {
-      if (window.innerWidth >= 1024 && el.scrollTop !== 0) {
-        el.scrollTop = 0;
-      }
-    };
-    el.addEventListener("scroll", enforceTop, { passive: true });
-    return () => el.removeEventListener("scroll", enforceTop);
-  }, [isHomePage]);
+  // Only reset on route changes. Feed pagination and filters keep their position.
+  const scrollArea = React.useRef(null);
+  React.useLayoutEffect(() => {
+    if (scrollArea.current && !location.hash) scrollArea.current.scrollTop = 0;
+  }, [location.pathname, location.hash]);
 
   return (
-    <div className="flex flex-col lg:flex-row h-[100dvh] max-h-[100dvh] lg:overflow-hidden bg-slate-100 selection:bg-brand/30">
+    <div className="flex w-full min-w-0 flex-col lg:flex-row h-[100dvh] overflow-hidden bg-slate-100 selection:bg-brand/30">
+      <style>{`
+        /* ChatRoom normally requests the full viewport, including both mobile bars. */
+        .gy-chat-frame > div > div[class~="h-[100dvh]"] { height: 100%; }
+      `}</style>
       <DesktopSidebar />
       <MobileTopHeader />
 
       <main
+        ref={scrollArea}
         id="main-scroll-container"
-        className={`flex min-w-0 flex-1 h-full min-h-0 ${
-          isHomePage ? "overflow-y-auto lg:overflow-hidden" : "overflow-y-auto"
-        } overflow-x-hidden relative scroll-smooth bg-slate-100/70`}
+        className={`relative flex min-w-0 min-h-0 flex-1 flex-col bg-slate-100/70 overflow-x-hidden
+          ${isChat ? "overflow-hidden" : isHomePage ? "overflow-y-auto lg:overflow-hidden" : "overflow-y-auto"}`}
       >
-        <div className="mx-auto min-w-0 w-full max-w-[1920px] h-full min-h-0 flex flex-col">
+        <div className={`mx-auto flex w-full min-w-0 max-w-[1920px] shrink-0 flex-col
+          ${fullHeight ? "h-full min-h-0" : "min-h-full"}`}>
           {children}
         </div>
       </main>
