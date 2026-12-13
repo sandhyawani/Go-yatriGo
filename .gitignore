@@ -8,7 +8,6 @@ build/
 dist/
 frontend/build/
 frontend/dist/
-.pnp
 .pnp.js
 
 # Environment files and credentials
@@ -67,4 +66,4 @@ Thumbs.db
 # Editor and AI directories
 .vscode/
 .idea/
-.gemini/
+.gemini/
