@@ -336,8 +336,8 @@ const TripForm = ({ user }) => {
 
       {/* Sticky Header */}
       <div className="sticky top-0 z-50 bg-white/90 backdrop-blur-xl border-b border-slate-200/70 shadow-2xs">
-        <div className="w-full max-w-[1100px] mx-auto px-4 sm:px-5 lg:px-6 min-h-[56px] sm:min-h-[68px] py-2 sm:py-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+        <div className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[60px] sm:min-h-[72px] py-2.5 sm:py-3.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
             <button
               onClick={() => {
                 if (window.history.length > 1) {
@@ -346,7 +346,7 @@ const TripForm = ({ user }) => {
                   navigate("/social/buddy");
                 }
               }}
-              className="p-1.5 sm:p-2 rounded-xl hover:bg-slate-100 text-text-primary transition-colors shrink-0 cursor-pointer"
+              className="p-2 rounded-xl hover:bg-slate-100 text-text-primary transition-colors shrink-0 cursor-pointer"
               title="Go back"
             >
               <ArrowLeft className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
@@ -360,14 +360,14 @@ const TripForm = ({ user }) => {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {saveStatus && <span role="status" className="text-xs font-medium text-text-muted hidden md:inline-block bg-slate-100 px-2 py-1 rounded-md">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            {saveStatus && <span role="status" className="text-xs font-medium text-text-muted hidden md:inline-block bg-slate-100 px-2.5 py-1 rounded-lg">
               {saveStatus}
             </span>}
             <button
               disabled={!isFormValid || isSubmitting}
               onClick={handleSubmit}
-              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-[13px] font-bold transition-all hidden lg:flex items-center gap-1.5 ${
+              className={`px-4 py-2 rounded-xl text-xs sm:text-[13px] font-bold transition-all hidden lg:flex items-center gap-1.5 ${
                 isFormValid && !isSubmitting
                   ? "bg-primary-600 hover:bg-primary-700 text-white shadow-sm shadow-primary-600/25 active:scale-95 cursor-pointer"
                   : "bg-slate-100 text-text-muted cursor-not-allowed"
@@ -379,7 +379,7 @@ const TripForm = ({ user }) => {
         </div>
 
         {/* Multi-step Header */}
-        <div className="w-full max-w-[1100px] mx-auto px-4 sm:px-5 lg:px-6 min-h-[44px] py-2 flex items-center gap-1 sm:gap-3 overflow-x-auto no-scrollbar border-t border-slate-100">
+        <div className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 min-h-[46px] py-2.5 flex items-center gap-1.5 sm:gap-3 overflow-x-auto no-scrollbar border-t border-slate-100">
           {[
             { id: "basics", num: "01", label: "Basics" },
             { id: "plan", num: "02", label: "Trip Plan" },
@@ -389,10 +389,10 @@ const TripForm = ({ user }) => {
               <button
                 type="button"
                 onClick={() => scrollToSection(step.id)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold tracking-wide transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold tracking-wide transition-all cursor-pointer ${
                   activeSection === step.id
                     ? "text-primary-700 bg-primary-50 font-extrabold"
-                    : "text-text-muted hover:text-text-secondary"
+                    : "text-text-muted hover:text-text-secondary hover:bg-slate-50"
                 }`}
               >
                 <span>{step.num}</span> <span>{step.label}</span>
@@ -403,20 +403,20 @@ const TripForm = ({ user }) => {
         </div>
       </div>
 
-      <main className="w-full max-w-[1100px] mx-auto px-4 sm:px-5 lg:px-6 py-4 sm:py-5 relative z-10">
-        <form aria-busy={isSubmitting} onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+      <main className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 relative z-10">
+        <form aria-busy={isSubmitting} onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
           
-          <fieldset disabled={isSubmitting} className="min-w-0 lg:col-span-8 space-y-5 sm:space-y-6">
+          <fieldset disabled={isSubmitting} className="min-w-0 lg:col-span-8 space-y-6 sm:space-y-8">
             
             {/* Step 1: Basics */}
-            <section id="basics" className="scroll-mt-32 space-y-2.5">
+            <section id="basics" className="scroll-mt-36 space-y-3">
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-text-primary tracking-tight font-heading">
                   Trip details
                 </h2>
               </div>
 
-              <div className="bg-surface rounded-2xl p-4 sm:p-5 shadow-xs border border-slate-200/80 space-y-4">
+              <div className="bg-surface rounded-2xl p-5 sm:p-6 shadow-xs border border-slate-200/80 space-y-5">
                 
                 <div className="w-full">
                   <label className="block text-[11px] font-bold text-text-muted uppercase tracking-wider mb-1.5">
@@ -431,7 +431,7 @@ const TripForm = ({ user }) => {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[11px] font-bold text-text-muted uppercase tracking-wider mb-1.5">
                       Starting from
@@ -463,22 +463,28 @@ const TripForm = ({ user }) => {
                     </div>
                   </div>
                 </div>
-                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    {cover ? <img src={cover} alt="Trip cover" className="w-20 h-14 rounded-lg object-cover"/> : <Camera className="w-5 h-5 text-brand"/>}
-                    <div className="flex-1 min-w-[110px]">
-                      <p className="font-bold text-sm">Cover photo <span className="text-xs font-normal">(optional)</span></p>
-                      <p className="text-xs text-slate-600">{isFetchingAutoCover ? "Finding cover photos…" : "JPG, PNG, WebP or GIF · Up to 5 MB"}</p>
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-4">
+                  <div className="flex flex-wrap items-center gap-3.5">
+                    {cover ? (
+                      <img src={cover} alt="Trip cover" className="w-20 h-14 rounded-lg object-cover shrink-0 border border-slate-200" />
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-primary-50 flex items-center justify-center shrink-0">
+                        <Camera className="w-5 h-5 text-brand" />
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-[140px]">
+                      <p className="font-bold text-sm text-text-primary">Cover photo <span className="text-xs font-normal text-text-muted">(optional)</span></p>
+                      <p className="text-xs text-slate-600 mt-0.5">{isFetchingAutoCover ? "Finding cover photos…" : "JPG, PNG, WebP or GIF · Up to 5 MB"}</p>
                     </div>
                     <input type="file" hidden ref={fileInputRef} accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleImageChange}/>
-                    <button type="button" className="bg-white rounded-lg border px-3 py-2 text-brand text-sm font-semibold"
+                    <button type="button" className="bg-white rounded-xl border border-slate-200 hover:bg-slate-50 px-3.5 py-2 text-brand text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
                       onClick={() => fileInputRef.current?.click()}>{file ? "Change" : "Upload"}</button>
-                    {file && <button type="button" className="text-rose-700 text-sm py-2" onClick={removeImage}>Remove</button>}
+                    {file && <button type="button" className="text-rose-600 hover:text-rose-700 text-xs sm:text-sm font-semibold px-2 py-2 cursor-pointer" onClick={removeImage}>Remove</button>}
                   </div>
-                  {!file && autoCoverOptions.length > 1 && <div className="flex gap-2 overflow-x-auto pt-3 pb-1">
+                  {!file && autoCoverOptions.length > 1 && <div className="flex gap-2.5 overflow-x-auto pt-3.5 pb-1">
                     {autoCoverOptions.map((url,idx) => <button type="button" key={idx} onClick={() => setSelectedAutoCoverIndex(idx)}
                       aria-label={"Choose cover " + (idx + 1)} aria-pressed={idx === selectedAutoCoverIndex}
-                      className={`shrink-0 rounded-lg overflow-hidden border-2 ${idx===selectedAutoCoverIndex ? "border-brand" : "border-transparent"}`}>
+                      className={`shrink-0 rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${idx===selectedAutoCoverIndex ? "border-brand shadow-xs" : "border-transparent opacity-80 hover:opacity-100"}`}>
                       <img src={url} alt="" className="w-16 h-12 object-cover"/>
                     </button>)}
                   </div>}
@@ -487,16 +493,16 @@ const TripForm = ({ user }) => {
             </section>
 
             {/* Step 2: Trip Plan */}
-            <section id="plan" className="scroll-mt-32 space-y-2.5">
+            <section id="plan" className="scroll-mt-36 space-y-3">
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-text-primary tracking-tight font-heading">
                   Trip plan
                 </h2>
               </div>
 
-              <div className="bg-surface rounded-2xl p-4 sm:p-5 shadow-xs border border-slate-200/80 space-y-4">
+              <div className="bg-surface rounded-2xl p-5 sm:p-6 shadow-xs border border-slate-200/80 space-y-5">
                 <div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-[11px] font-bold text-text-muted uppercase tracking-wider mb-1.5">
                         Start date
@@ -539,11 +545,27 @@ const TripForm = ({ user }) => {
                   )}
                 </div>
 
-                <label className="block text-sm font-semibold">Estimated budget (₹, optional)
-                  <input name="budget" type="number" min="0" step="0.01" inputMode="decimal" value={formData.budget}
-                    onChange={handleInputChange} placeholder="Leave blank to split costs" className="input-field mt-1"/>
-                  {!budgetOK && <span role="alert" className="text-red-700 text-xs">Enter a non-negative amount with up to two decimal places.</span>}
-                </label>
+                <div>
+                  <label className="block text-[11px] font-bold text-text-muted uppercase tracking-wider mb-1.5">
+                    Estimated budget <span className="text-[10px] font-normal normal-case text-text-muted">(Optional)</span>
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-text-muted pointer-events-none">₹</span>
+                    <input
+                      name="budget"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      aria-label="Estimated budget"
+                      value={formData.budget}
+                      onChange={handleInputChange}
+                      placeholder="Leave blank to split costs"
+                      className="input-field !pl-9"
+                    />
+                  </div>
+                  {!budgetOK && <span role="alert" className="text-red-700 text-xs mt-1.5 block">Enter a non-negative amount with up to two decimal places.</span>}
+                </div>
                 <div>
                   <label className="block text-[11px] font-bold text-text-muted uppercase tracking-wider mb-1.5">
                     Trip description <span className="text-[10px] font-normal normal-case text-text-muted">(Optional)</span>
@@ -565,10 +587,15 @@ const TripForm = ({ user }) => {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-text-muted uppercase tracking-wider mb-1.5">
-                    Trip type
-                  </label>
-                  <div className="flex flex-wrap gap-2 pt-0.5">
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-[11px] font-bold text-text-muted uppercase tracking-wider">
+                      Trip type
+                    </label>
+                    <span className="text-[11px] font-medium text-text-muted">
+                      {formData.tags.length > 0 ? `${formData.tags.length}/8 selected` : "Up to 8"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
                     {predefinedTags.map((tag) => {
                       const isSelected = formData.tags?.includes(tag);
                       return (
@@ -576,7 +603,7 @@ const TripForm = ({ user }) => {
                           key={tag}
                           type="button"
                           onClick={() => handleTagToggle(tag)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border flex items-center gap-1.5 cursor-pointer ${
+                          className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all border flex items-center gap-1.5 cursor-pointer ${
                             isSelected
                               ? "bg-primary-50 text-primary-700 border-primary-300 shadow-2xs"
                               : "bg-white text-text-secondary border-slate-200 hover:border-primary-200 hover:bg-slate-50"
@@ -593,34 +620,36 @@ const TripForm = ({ user }) => {
             </section>
 
             {/* Step 3: Crew & Rules */}
-            <section id="rules" className="scroll-mt-32 space-y-2.5">
+            <section id="rules" className="scroll-mt-36 space-y-3">
               <div>
                 <h2 className="text-base sm:text-lg font-bold text-text-primary tracking-tight font-heading">
                   Who's joining?
                 </h2>
               </div>
 
-              <div className="bg-surface rounded-2xl p-4 sm:p-5 shadow-xs border border-slate-200/80 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="bg-surface rounded-2xl p-5 sm:p-6 shadow-xs border border-slate-200/80 space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[11px] font-bold text-text-muted uppercase tracking-wider mb-1.5">
                       Group size
                     </label>
-                    <div className="flex items-center gap-3">
+                    <div className="inline-flex items-center gap-2 p-1 rounded-xl bg-slate-50 border border-slate-200/80">
                       <button
                         type="button"
+                        aria-label="Decrease group size"
                         onClick={() => setFormData((p) => ({ ...p, maxMembers: Math.max(2, p.maxMembers - 1) }))}
-                        className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center hover:bg-slate-100 text-text-secondary font-bold transition-colors cursor-pointer"
+                        className="w-9 h-9 rounded-lg bg-white border border-slate-200/80 shadow-2xs flex items-center justify-center hover:bg-slate-100 text-text-secondary font-bold transition-colors cursor-pointer"
                       >
                         −
                       </button>
-                      <div className="text-sm font-bold text-text-primary w-20 text-center">
+                      <div className="text-sm font-bold text-text-primary min-w-[96px] text-center">
                         {formData.maxMembers} travelers
                       </div>
                       <button
                         type="button"
+                        aria-label="Increase group size"
                         onClick={() => setFormData((p) => ({ ...p, maxMembers: Math.min(500, p.maxMembers + 1) }))}
-                        className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center hover:bg-slate-100 text-text-secondary font-bold transition-colors cursor-pointer"
+                        className="w-9 h-9 rounded-lg bg-white border border-slate-200/80 shadow-2xs flex items-center justify-center hover:bg-slate-100 text-text-secondary font-bold transition-colors cursor-pointer"
                       >
                         +
                       </button>
@@ -645,10 +674,10 @@ const TripForm = ({ user }) => {
                   <label className="block text-[11px] font-bold text-text-muted uppercase tracking-wider mb-2">
                     Trip visibility
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div role="button" tabIndex={0} aria-pressed={!formData.isPrivate} onKeyDown={e => { if (["Enter", " "].includes(e.key)) { e.preventDefault(); e.currentTarget.click(); } }}
                       onClick={() => setFormData((p) => ({ ...p, isPrivate: false }))}
-                      className={`p-3.5 sm:p-4 rounded-xl border-2 transition-all cursor-pointer ${
+                      className={`p-4 rounded-xl border-2 transition-all cursor-pointer ${
                         !formData.isPrivate ? "border-primary-500 bg-primary-50/30 shadow-2xs" : "border-slate-200 bg-white hover:border-slate-300"
                       }`}
                     >
@@ -663,12 +692,12 @@ const TripForm = ({ user }) => {
                           {!formData.isPrivate && <Check className="w-3 h-3 stroke-[3]" />}
                         </div>
                       </div>
-                      <p className="text-xs text-text-muted">Travelers can discover this trip in Explore.</p>
+                      <p className="text-xs text-text-muted leading-relaxed">Travelers can discover this trip in Explore.</p>
                     </div>
 
                     <div role="button" tabIndex={0} aria-pressed={formData.isPrivate} onKeyDown={e => { if (["Enter", " "].includes(e.key)) { e.preventDefault(); e.currentTarget.click(); } }}
                       onClick={() => setFormData((p) => ({ ...p, isPrivate: true }))}
-                      className={`p-3.5 sm:p-4 rounded-xl border-2 transition-all cursor-pointer ${
+                      className={`p-4 rounded-xl border-2 transition-all cursor-pointer ${
                         formData.isPrivate ? "border-primary-500 bg-primary-50/30 shadow-2xs" : "border-slate-200 bg-white hover:border-slate-300"
                       }`}
                     >
@@ -683,11 +712,11 @@ const TripForm = ({ user }) => {
                           {formData.isPrivate && <Check className="w-3 h-3 stroke-[3]" />}
                         </div>
                       </div>
-                      <p className="text-xs text-text-muted">Private trips are hidden from Explore.</p>
+                      <p className="text-xs text-text-muted leading-relaxed">Private trips are hidden from Explore.</p>
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/70 text-text-muted text-xs font-medium">
+                  <div className="mt-4 flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-text-muted text-xs font-medium">
                     <span>🔒</span>
                     <span>Roster locks when journey starts.</span>
                   </div>
@@ -696,7 +725,7 @@ const TripForm = ({ user }) => {
             </section>
 
             {/* Mobile Bottom Sticky Action Bar */}
-            <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 px-3.5 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg flex items-center justify-between gap-3">
+            <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-lg flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-text-primary truncate">
                   {formData.title?.trim() || "New Trip"}
@@ -721,23 +750,23 @@ const TripForm = ({ user }) => {
           </fieldset>
 
           {/* Desktop Sidebar Summary */}
-          <div className="hidden lg:block lg:col-span-4 lg:sticky lg:top-[132px] lg:max-h-[calc(100dvh-148px)] lg:overflow-y-auto order-last">
-            <div className="bg-surface rounded-2xl p-5 shadow-xs border border-slate-200/80 flex flex-col">
+          <div className="hidden lg:block lg:col-span-4 lg:sticky lg:top-[136px] lg:max-h-[calc(100dvh-152px)] lg:overflow-y-auto order-last">
+            <div className="bg-surface rounded-2xl p-5 sm:p-6 shadow-xs border border-slate-200/80 flex flex-col">
               <h3 className="text-[11px] font-bold text-text-muted uppercase tracking-wider mb-4">
                 Trip Preview
               </h3>
               
-              {cover && <img className="w-full h-28 object-cover rounded-xl mb-3" src={cover} alt="Selected trip cover"/>}
-              <h4 className="text-lg font-bold break-words mb-1">{formData.title.trim() || "Your trip"}</h4>
-              <p className="text-sm text-slate-600 mb-4">{budgetOK && Number(formData.budget)>0 ? "₹" + Number(formData.budget).toLocaleString("en-IN") + " estimated" : "Split costs"}</p>
-              <div className="space-y-3.5 mb-5">
+              {cover && <img className="w-full h-32 object-cover rounded-xl mb-3.5 border border-slate-100" src={cover} alt="Selected trip cover"/>}
+              <h4 className="text-lg font-bold text-text-primary break-words mb-1">{formData.title.trim() || "Your trip"}</h4>
+              <p className="text-sm text-slate-600 mb-5">{budgetOK && Number(formData.budget)>0 ? "₹" + Number(formData.budget).toLocaleString("en-IN") + " estimated" : "Split costs"}</p>
+              <div className="space-y-4 mb-5">
                 <div className="flex gap-3 items-start">
                   <div className="w-8 h-8 rounded-lg bg-primary-50 flex items-center justify-center shrink-0">
                     <MapPin className="w-4 h-4 text-primary-600" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Route</p>
-                    <p className={`text-sm ${formData.destination?.trim() ? "text-text-primary font-bold" : "text-slate-300 font-medium"}`}>
+                    <p className={`text-sm ${(formData.from.trim() || formData.destination.trim()) ? "text-text-primary font-bold" : "text-slate-400 font-medium"}`}>
                       {formData.from.trim() || "Start"} → {formData.destination.trim() || "Destination"}
                     </p>
                   </div>
@@ -749,7 +778,7 @@ const TripForm = ({ user }) => {
                   </div>
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider">Dates</p>
-                    <p className={`text-sm ${formData.startDate && formData.endDate ? "text-text-primary font-bold" : "text-slate-300 font-medium"}`}>
+                    <p className={`text-sm ${datesOK ? "text-text-primary font-bold" : "text-slate-400 font-medium"}`}>
                       {datesOK ? getDurationString() : "Add valid dates"}
                     </p>
                   </div>
@@ -767,21 +796,35 @@ const TripForm = ({ user }) => {
                 </div>
               </div>
 
+              {formData.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pb-4 mb-4 border-b border-slate-100">
+                  {formData.tags.map((tag) => (
+                    <span key={tag} className="px-2 py-0.5 rounded-md bg-slate-100 text-text-secondary text-[11px] font-medium capitalize">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="pt-4 border-t border-slate-100">
-                <h4 className="text-xs font-bold text-text-primary mb-2">Checklist</h4>
-                <ul className="space-y-1.5 text-xs">
-                  <li className={`flex items-center gap-2 ${formData.title?.trim() ? "text-emerald-600 font-semibold" : "text-text-muted"}`}>
-                    {formData.title?.trim() ? <Check className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5 text-slate-300" />} Trip title
-                  </li>
-                  <li className="flex items-center gap-2">
-                    {formData.from.trim() ? <Check className="w-3.5 h-3.5 text-emerald-600"/> : <Circle className="w-3.5 h-3.5 text-slate-300"/>} Starting city
-                  </li>
-                  <li className={`flex items-center gap-2 ${formData.destination?.trim() ? "text-emerald-600 font-semibold" : "text-text-muted"}`}>
-                    {formData.destination?.trim() ? <Check className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5 text-slate-300" />} Destination
-                  </li>
-                  <li className={`flex items-center gap-2 ${datesOK ? "text-emerald-600 font-semibold" : "text-text-muted"}`}>
-                    {datesOK ? <Check className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5 text-slate-300" />} Dates
-                  </li>
+                <div className="flex items-center justify-between mb-2.5">
+                  <h4 className="text-xs font-bold text-text-primary">Checklist</h4>
+                  <span className="text-[11px] font-semibold text-text-muted">
+                    {[Boolean(formData.title.trim()), Boolean(formData.from.trim()), Boolean(formData.destination.trim()), datesOK].filter(Boolean).length}/4 ready
+                  </span>
+                </div>
+                <ul className="space-y-2 text-xs">
+                  {[
+                    { label: "Trip title", done: Boolean(formData.title?.trim()) },
+                    { label: "Starting city", done: Boolean(formData.from?.trim()) },
+                    { label: "Destination", done: Boolean(formData.destination?.trim()) },
+                    { label: "Dates", done: datesOK }
+                  ].map((item) => (
+                    <li key={item.label} className={`flex items-center gap-2 ${item.done ? "text-emerald-600 font-semibold" : "text-text-muted"}`}>
+                      {item.done ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Circle className="w-3.5 h-3.5 text-slate-300 shrink-0" />}
+                      <span>{item.label}</span>
+                    </li>
+                  ))}
                 </ul>
               </div>
             </div>
