@@ -41,12 +41,11 @@ const journeyMembershipController = require("./journeyMembershipController");
 const { syncJourneyStatus } = journeyLifecycleController;
 
 exports.createJourney = async (req, res) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
+  let session;
   try {
+    session = await mongoose.startSession();
+    session.startTransaction();
     if (!isActuallyVerified(req.user)) {
-      await session.abortTransaction();
-      session.endSession();
       return res.status(403).json({
         success: false,
         code: "VERIFICATION_REQUIRED",
@@ -123,8 +122,6 @@ exports.createJourney = async (req, res) => {
     if (sourceId && mongoose.isValidObjectId(sourceId)) {
       const existingJourneyById = await Journey.findById(sourceId).session(session);
       if (existingJourneyById) {
-        await session.abortTransaction();
-        session.endSession();
         return res.status(200).json({
           success: true,
           message: "Journey created successfully",
@@ -141,8 +138,6 @@ exports.createJourney = async (req, res) => {
         ]
       }).session(session);
       if (existingJourney) {
-        await session.abortTransaction();
-        session.endSession();
         return res.status(200).json({
           success: true,
           message: "Journey created successfully",
@@ -155,8 +150,6 @@ exports.createJourney = async (req, res) => {
     if (idempotencyKey && mongoose.isValidObjectId(idempotencyKey)) {
       const existingKeyJourney = await Journey.findById(idempotencyKey).session(session);
       if (existingKeyJourney) {
-        await session.abortTransaction();
-        session.endSession();
         return res.status(200).json({
           success: true,
           message: "Journey created successfully",
@@ -256,6 +249,7 @@ exports.createJourney = async (req, res) => {
       description: `Organized a new travel workspace for ${destination}`
     }], { session });
 
+    let createdInvites = [];
     if (finalSourceType !== "explore" && Array.isArray(invitedUserIds) && invitedUserIds.length > 0) {
       let validIds = invitedUserIds.filter((id) => id && id.toString() !== userId.toString());
 
@@ -276,7 +270,7 @@ exports.createJourney = async (req, res) => {
       validIds = filteredIds;
 
       if (validIds.length > 0) {
-        const invites = await JourneyInvitation.create(
+        createdInvites = await JourneyInvitation.create(
           validIds.map((invId) => ({
             journeyId: newJourney[0]._id,
             inviterId: userId,
@@ -295,13 +289,10 @@ exports.createJourney = async (req, res) => {
     }
 
     await session.commitTransaction();
-    session.endSession();
-
-    if (validIds.length > 0 && newJourney[0]) {
+    if (createdInvites.length) {
       const io = req.app.get("io");
-      const createdInvites = await JourneyInvitation.find({ journeyId: newJourney[0]._id, status: "pending" });
       createdInvites.forEach((inv) => {
-        notificationService.createNotification({
+        Promise.resolve().then(() => notificationService.createNotification({
           sender: userId,
           receiver: inv.inviteeId,
           type: "journey_invitation",
@@ -313,7 +304,7 @@ exports.createJourney = async (req, res) => {
           title: "Journey Invitation",
           message: `${user?.name || "A traveler"} invited you to join "${title}"`,
           link: `/social/journeys/${newJourney[0]._id}`
-        }, io).catch(() => {});
+        }, io)).catch(err => console.error("Journey notification failed:", err));
       });
     }
 
@@ -323,8 +314,6 @@ exports.createJourney = async (req, res) => {
       journey: normalizeJourneyUrls(newJourney[0])
     });
   } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
 
     const isDuplicateKey = error.code === 11000 && error.keyPattern && error.keyPattern.sourceType && error.keyPattern.sourceId;
     const isWriteConflict = error.code === 112 || (error.hasErrorLabel && error.hasErrorLabel('TransientTransactionError'));
@@ -365,6 +354,17 @@ exports.createJourney = async (req, res) => {
 
     console.error("Error creating journey:", error);
     res.status(500).json({ success: false, message: error.message || "Server Error" });
+  } finally {
+    if (session) {
+      try {
+        if (session.inTransaction()) await session.abortTransaction();
+      } catch (err) {
+        console.error("Journey rollback failed:", err);
+      } finally {
+        try { await session.endSession(); }
+        catch (err) { console.error("Journey session cleanup failed:", err); }
+      }
+    }
   }
 };
 
