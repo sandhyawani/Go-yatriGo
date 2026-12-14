@@ -246,7 +246,7 @@ const Register = () => {
   const labelClass =
   "text-[11px] font-bold text-text-muted uppercase tracking-wider ml-1 mb-0.5 block";
   const inputClass = (field) =>
-  `w-full pl-11 pr-4 h-[44px] bg-slate-50 border ${
+  `w-full pl-11 pr-4 h-[50px] bg-slate-50 border ${
   errors[field] ?
   "border-red-300 focus:border-red-400 focus:ring-red-400/20" :
   "border-slate-200 focus:border-brand-500 focus:ring-brand-500/20"
@@ -285,9 +285,9 @@ const Register = () => {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8 }}
-          className="w-full max-w-[600px] bg-white border border-slate-100 p-4 sm:p-5 rounded-[2rem] shadow-xl my-2">
+          className="w-full max-w-[600px] bg-white border border-slate-100 px-4 py-6 sm:px-5 sm:py-8 rounded-[2rem] shadow-xl my-2">
 
-            <div className="mb-2 flex flex-col items-center lg:items-start relative">
+            <div className="mb-5 flex flex-col items-center lg:items-start relative">
               <div className="flex items-center justify-between w-full">
                 <div>
                   <h1 className="text-2xl font-black text-text-primary tracking-tighter mb-1 italic">
@@ -346,7 +346,7 @@ const Register = () => {
                 setMessage("");
               }}>Remove photo</button>}
             <form aria-busy={loading} onSubmit={handleSubmit} noValidate>
-              <fieldset disabled={loading} className="min-w-0 space-y-2.5">
+              <fieldset disabled={loading} className="min-w-0 space-y-4">
               <div className="space-y-1">
                 <label htmlFor="name" className={labelClass}>
                   Full Name
@@ -388,7 +388,7 @@ const Register = () => {
                 </AnimatePresence>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-4">
                 <div className="space-y-1">
                   <label htmlFor="email" className={labelClass}>
                     Email Address
@@ -477,7 +477,7 @@ const Register = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-4">
                 <div className="space-y-1">
                   <label htmlFor="password" className={labelClass}>
                     Password
@@ -577,7 +577,7 @@ const Register = () => {
                     aria-describedby={
                     errors.repeatPassword ? "repeat-error" : undefined}
 
-                    className={`w-full pl-11 pr-10 h-[44px] bg-slate-50 border ${
+                    className={`w-full pl-11 pr-10 h-[50px] bg-slate-50 border ${
                     errors.repeatPassword ?
                     "border-red-300 focus:border-red-400 focus:ring-red-400/20" :
                     formData.repeatPassword &&
@@ -675,7 +675,7 @@ const Register = () => {
               whileTap={{ scale: 0.98 }}
               disabled={loading}
               type="submit"
-              className="w-full py-2 bg-brand text-white font-black rounded-xl transition-all duration-300 shadow-[0_4px_14px_rgba(2,132,199,0.3)] hover:shadow-[0_6px_20px_rgba(2,132,199,0.4)] flex items-center justify-center gap-3 hover:bg-brand disabled:opacity-70 disabled:cursor-not-allowed group mt-4 overflow-hidden relative">
+              className="w-full py-3 bg-brand text-white font-black rounded-xl transition-all duration-300 shadow-[0_4px_14px_rgba(2,132,199,0.3)] hover:shadow-[0_6px_20px_rgba(2,132,199,0.4)] flex items-center justify-center gap-3 hover:bg-brand disabled:opacity-70 disabled:cursor-not-allowed group mt-4 overflow-hidden relative">
 
                 <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:animate-[shimmer_1.5s_infinite]" />
                 {loading ?
@@ -692,7 +692,7 @@ const Register = () => {
             </fieldset>
             </form>
 
-            <div className="mt-2 pt-2 border-t border-slate-100 flex flex-col items-center gap-3">
+            <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col items-center gap-3">
               <p className="text-center text-[11px] font-bold text-text-muted">
                 Already known?
                 <Link
